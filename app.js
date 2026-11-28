@@ -805,6 +805,46 @@ function mediaSemanalEnDiario(n) {
   return out;
 }
 
+// Supertrend (10, 3) vela a vela: línea de soporte (alcista) o de resistencia (bajista), como en TradingView.
+function serieSupertrend(v, periodo, factor) {
+  const out = [];
+  let atr = NaN, sumaTr = 0, up = NaN, dn = NaN, dir = 1;
+  for (let k = 0; k < v.length; k++) {
+    const h = v[k].high, l = v[k].low, c = v[k].close;
+    const tr = k === 0 ? h - l : Math.max(h - l, Math.abs(h - v[k - 1].close), Math.abs(l - v[k - 1].close));
+    if (k < periodo) { sumaTr += tr; if (k === periodo - 1) atr = sumaTr / periodo; else continue; }
+    else atr = (atr * (periodo - 1) + tr) / periodo;
+    const hl2 = (h + l) / 2;
+    let u = hl2 - factor * atr, d = hl2 + factor * atr;
+    if (isFinite(up) && v[k - 1].close > up) u = Math.max(u, up);
+    if (isFinite(dn) && v[k - 1].close < dn) d = Math.min(d, dn);
+    if (isFinite(up) && isFinite(dn)) {
+      if (dir === -1 && c > dn) dir = 1;
+      else if (dir === 1 && c < up) dir = -1;
+    }
+    up = u; dn = d;
+    out.push({ time: v[k].time, value: dir === 1 ? u : d, dir: dir });
+  }
+  return out;
+}
+
+// Supertrend semanal (solo semanas cerradas) dibujado sobre la vista actual, en escalones.
+function supertrendSemanalEnVista() {
+  const ahora = Date.now() / 1000;
+  const sem = (intervalo === 1440 ? ana.w || [] : velas).filter((x) => x.time + 604800 <= ahora);
+  const st = serieSupertrend(sem, 10, 3);
+  if (!st.length) return [];
+  const col = (d) => (d === 1 ? "#1D9E75" : "#E24B4A");
+  if (intervalo !== 1440) return st.map((p) => ({ time: p.time, value: p.value, color: col(p.dir) }));
+  const out = [];
+  let j = -1;
+  for (const v of velas) {
+    while (j + 1 < st.length && st[j + 1].time + 604800 <= v.time) j++;
+    if (j >= 0) out.push({ time: v.time, value: st[j].value, color: col(st[j].dir) });
+  }
+  return out;
+}
+
 function dibujarIndicadores() {
   if (!chart) return;
   for (const s of seriesInd) {
@@ -841,6 +881,22 @@ function dibujarIndicadores() {
     });
     s.setData(l.datos);
     seriesInd.push(s);
+  }
+
+  const datosSt = supertrendSemanalEnVista();
+  if (datosSt.length) {
+    const st = chart.addLineSeries({
+      lineWidth: 2,
+      lineType: 1,
+      color: "#1D9E75",
+      priceLineVisible: false,
+      lastValueVisible: true,
+      title: "Supertrend sem.",
+      crosshairMarkerVisible: false,
+      autoscaleInfoProvider: () => null
+    });
+    st.setData(datosSt);
+    seriesInd.push(st);
   }
 
   const rsi = chart.addLineSeries({
