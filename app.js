@@ -830,6 +830,8 @@ function serieSupertrend(v, periodo, factor) {
 
 // Supertrend semanal (solo semanas cerradas) dibujado sobre la vista actual, en escalones.
 function supertrendSemanalEnVista() {
+  // Solo en la vista semanal (decidido el 28 nov): en el diario confunde.
+  if (intervalo === 1440) return [];
   const ahora = Date.now() / 1000;
   const sem = (intervalo === 1440 ? ana.w || [] : velas).filter((x) => x.time + 604800 <= ahora);
   const st = serieSupertrend(sem, 10, 3);
