@@ -64,5 +64,10 @@
    "max": 74600
   },
   "reanudar": 0
+ },
+ "stSemanal": {
+  "dir": -1,
+  "valor": 72453,
+  "semana": "2026-11-19"
  }
 }
