@@ -269,8 +269,32 @@ function indicadoresEn(dias, i, semanas) {
     sma200: media(c, 200),
     ma20w: media(cw, 20),
     ma200w: media(cw, 200),
-    cierreSemana: cerradas.length ? cerradas[cerradas.length - 1].c : NaN
+    cierreSemana: cerradas.length ? cerradas[cerradas.length - 1].c : NaN,
+    stSemanal: supertrendDir(cerradas.map((w) => w.h), cerradas.map((w) => w.l), cw, 10, 3)
   };
+}
+
+// Supertrend (10, 3) como en TradingView (ATR de Wilder). Devuelve la dirección de la última vela: 1 alcista, -1 bajista.
+function supertrendDir(hs, ls, cs, periodo, factor) {
+  periodo = periodo || 10; factor = factor || 3;
+  const n = cs.length;
+  if (n < periodo + 2) return NaN;
+  let atr = NaN, sumaTr = 0, up = NaN, dn = NaN, dir = 1;
+  for (let k = 0; k < n; k++) {
+    const tr = k === 0 ? hs[k] - ls[k] : Math.max(hs[k] - ls[k], Math.abs(hs[k] - cs[k - 1]), Math.abs(ls[k] - cs[k - 1]));
+    if (k < periodo) { sumaTr += tr; if (k === periodo - 1) atr = sumaTr / periodo; else continue; }
+    else atr = (atr * (periodo - 1) + tr) / periodo;
+    const hl2 = (hs[k] + ls[k]) / 2;
+    let u = hl2 - factor * atr, d = hl2 + factor * atr;
+    if (isFinite(up) && cs[k - 1] > up) u = Math.max(u, up);
+    if (isFinite(dn) && cs[k - 1] < dn) d = Math.min(d, dn);
+    if (isFinite(up) && isFinite(dn)) {
+      if (dir === -1 && cs[k] > dn) dir = 1;
+      else if (dir === 1 && cs[k] < up) dir = -1;
+    }
+    up = u; dn = d;
+  }
+  return dir;
 }
 
 const claveCompra = (z) => (z.rearme ? z.id + "-" + z.rearme.desde : "");
@@ -307,7 +331,10 @@ function evaluar(ind) {
   const confirmacion = ind.rsi < 45 || ind.volRel >= 1.3;
   const cerca200 = isFinite(ind.ma200w) && x.l <= ind.ma200w * 1.03;
   const capitulacion = ind.rsi < 35 && ind.volRel >= 1.5;
-  const bajista = (isFinite(ind.sma200) && x.c < ind.sma200) || (isFinite(ind.ma20w) && ind.cierreSemana < ind.ma20w);
+  // Desde el 28 nov 2026 la tendencia la marca el Supertrend semanal (10, 3) de la última semana cerrada.
+  // Si no hay datos suficientes, se usa la definición anterior (media de 200 días y de 20 semanas).
+  const bajista = isFinite(ind.stSemanal) ? ind.stSemanal === -1
+    : (isFinite(ind.sma200) && x.c < ind.sma200) || (isFinite(ind.ma20w) && ind.cierreSemana < ind.ma20w);
   let mult = 1;
   if (cerca200) mult = 2;
   else {
@@ -344,7 +371,7 @@ function importeRegla(ind, s, miedo, momento) {
 
 function resumen(ind, s) {
   return "RSI " + nf1.format(ind.rsi) + " · volumen " + ind.volRel.toLocaleString("es-ES", { maximumFractionDigits: 2 }) + "× · " +
-    (s.cerca200 ? "en la media de 200 semanas" : s.capitulacion ? "capitulación" : "tendencia " + (s.bajista ? "bajista" : "normal"));
+    (s.cerca200 ? "en la media de 200 semanas" : s.capitulacion ? "capitulación" : "Supertrend semanal " + (s.bajista ? "bajista" : "alcista"));
 }
 
 // ---------- registro ----------

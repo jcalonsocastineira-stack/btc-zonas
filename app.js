@@ -1482,9 +1482,40 @@ function indicadores(precio) {
     ma20w: mediaUltimos(cwc, 20),
     ma200w: mediaUltimos(cwc, 200),
     cierreSemana: ultimaSemana ? ultimaSemana.close : NaN,
+    stSemanal: supertrendDir(semanasCerradas.map((x) => x.high), semanasCerradas.map((x) => x.low), cwc, 10, 3),
     max182: max182,
     retroceso: (1 - hoy.low / max182) * 100
   };
+}
+
+// Supertrend (10, 3) como en TradingView (ATR de Wilder). Devuelve la dirección de la última vela: 1 alcista, -1 bajista.
+function supertrendDir(hs, ls, cs, periodo, factor) {
+  periodo = periodo || 10; factor = factor || 3;
+  const n = cs.length;
+  if (n < periodo + 2) return NaN;
+  let atr = NaN, sumaTr = 0, up = NaN, dn = NaN, dir = 1;
+  for (let k = 0; k < n; k++) {
+    const tr = k === 0 ? hs[k] - ls[k] : Math.max(hs[k] - ls[k], Math.abs(hs[k] - cs[k - 1]), Math.abs(ls[k] - cs[k - 1]));
+    if (k < periodo) { sumaTr += tr; if (k === periodo - 1) atr = sumaTr / periodo; else continue; }
+    else atr = (atr * (periodo - 1) + tr) / periodo;
+    const hl2 = (hs[k] + ls[k]) / 2;
+    let u = hl2 - factor * atr, d = hl2 + factor * atr;
+    if (isFinite(up) && cs[k - 1] > up) u = Math.max(u, up);
+    if (isFinite(dn) && cs[k - 1] < dn) d = Math.min(d, dn);
+    if (isFinite(up) && isFinite(dn)) {
+      if (dir === -1 && cs[k] > dn) dir = 1;
+      else if (dir === 1 && cs[k] < up) dir = -1;
+    }
+    up = u; dn = d;
+  }
+  return dir;
+}
+
+// Tope mensual de gasto (decidido el 28 nov 2026): suma de todas las compras del mes, también las de fuera del plan.
+const TOPE_MENSUAL = 200;
+function gastadoEsteMes() {
+  const mes = new Date().toISOString().slice(0, 7);
+  return datos.compras.filter((c) => String(c.fecha || "").slice(0, 7) === mes).reduce((a, c) => a + (Number(c.total) || 0), 0);
 }
 
 // Réplica de evaluate2 y verdict2 del widget de Scriptable (modelo v2).
@@ -1511,7 +1542,9 @@ function evaluarSenal(ind) {
   const confirmacion = ind.rsiD < 45 || ind.volRel >= 1.3;
   const cerca200 = isFinite(ind.ma200w) && v.low <= ind.ma200w * 1.03;
   const capitulacion = ind.rsiD < 35 && ind.volRel >= 1.5;
-  const bajista = (isFinite(ind.ma200d) && v.close < ind.ma200d) || (isFinite(ind.ma20w) && ind.cierreSemana < ind.ma20w);
+  // Tendencia: Supertrend semanal (10, 3) desde el 28 nov 2026; si faltan datos, la definición anterior.
+  const bajista = isFinite(ind.stSemanal) ? ind.stSemanal === -1
+    : (isFinite(ind.ma200d) && v.close < ind.ma200d) || (isFinite(ind.ma20w) && ind.cierreSemana < ind.ma20w);
   let mult = 1;
   if (cerca200) {
     mult = 2;
@@ -1600,7 +1633,7 @@ function importeRecomendado(ind, s) {
   if (!s.senal) return { importe: 0, texto: "Sin señal provisional: no corresponde compra." };
   if (s.pausada && !s.comprada) return { importe: 0, texto: "Compras en pausa: reanuda en Bitácora → Sistema si procede." };
   if (s.comprada) return { importe: 0, texto: s.zona.nombre + " ya está comprada: una compra por zona." };
-  if (s.cautela) return { importe: 0, texto: "Señal con cautela (tendencia bajista sin capitulación ni 200 semanas): no se compra." };
+  if (s.cautela) return { importe: 0, texto: "Señal con cautela (Supertrend semanal bajista y sin señal fuerte): no se compra." };
   let base = 20;
   let calidad = "normal";
   if (s.cerca200 && s.capitulacion) {
@@ -1629,6 +1662,11 @@ function importeRecomendado(ind, s) {
     importe /= 2;
     recortes.push("liquidez sin barrer debajo");
   }
+  const restante = Math.max(0, TOPE_MENSUAL - gastadoEsteMes());
+  if (importe > restante) {
+    importe = restante;
+    recortes.push("tope mensual de " + TOPE_MENSUAL + " € (quedan " + Math.floor(restante) + " € este mes)");
+  }
   const redondeado = Math.floor(importe / 5) * 5;
   const partes = [
     "calidad: " + calidad + " (" + base + " €)",
@@ -1641,7 +1679,7 @@ function importeRecomendado(ind, s) {
     ["Recortes", recortes.length ? recortes.join(", ") : "ninguno"]
   ];
   if (redondeado < 20) {
-    return { importe: 0, detalles: detalles, texto: "Sale " + Math.floor(importe) + " €: menos de 20 €, no compensa por la comisión. " + partes.join(" · ") };
+    return { importe: 0, detalles: detalles, texto: (restante < 20 ? "Tope mensual de " + TOPE_MENSUAL + " € alcanzado (quedan " + Math.floor(restante) + " €). " : "Sale " + Math.floor(importe) + " €: menos de 20 €, no compensa por la comisión. ") + partes.join(" · ") };
   }
   return { importe: redondeado, detalles: detalles, texto: partes.join(" · ") };
 }
@@ -1737,7 +1775,7 @@ function pintarAnalisis() {
     html += filaHtml("Rechazo", detalleRechazo + " " + marca(s.rechazo));
     html += filaHtml("Confirmación", "RSI " + ind.rsiD.toLocaleString("es-ES", { maximumFractionDigits: 1 }) +
       " · volumen " + ind.volRel.toLocaleString("es-ES", { maximumFractionDigits: 2 }) + "× " + marca(s.confirmacion));
-    html += filaHtml("Fuerza", "200 semanas (≤ 3 %) " + marca(s.cerca200) + " · capitulación " + marca(s.capitulacion) + " · tendencia " + (s.bajista ? "bajista" : "normal"));
+    html += filaHtml("Fuerza", "200 semanas (≤ 3 %) " + marca(s.cerca200) + " · capitulación " + marca(s.capitulacion) + " · Supertrend semanal " + (s.bajista ? "bajista" : "alcista"));
     html += filaHtml("ADX > 25 <span class=\"sec\">en observación, no decide</span>", ind.adx.toLocaleString("es-ES", { maximumFractionDigits: 1 }) + " " + marca(ind.adx > 25));
     html += filaHtml("Vix Fix · WaveTrend < −60 <span class=\"sec\">en observación, no deciden</span>", (ind.vix.alerta ? "pánico" : "normal") + " " + marca(ind.vix.alerta) + " · " + ind.wt.toLocaleString("es-ES", { maximumFractionDigits: 0 }) + " " + marca(ind.wt < -60));
     let resultado = "Sin señal";
@@ -1932,7 +1970,7 @@ function textoParaClaude() {
     l.push("Señal provisional: zona " + (s.zona ? s.zona.nombre + (s.rota ? " (cerraría rota)" : "") : "ninguna") +
       " · rechazo " + (s.rechazo ? "sí" : "no") + " (banda " + (s.toqueBanda ? "sí" : "no") + ", mecha " + f1((s.mecha / v.close) * 100) + " %, cierre al " + (isFinite(s.posCierre) ? Math.round(s.posCierre * 100) : "—") + " % del rango)" +
       " · confirmación " + (s.confirmacion ? "sí" : "no") +
-      " · 200 sem (≤3 %) " + (s.cerca200 ? "sí" : "no") + " · capitulación " + (s.capitulacion ? "sí" : "no") + " · tendencia " + (s.bajista ? "bajista" : "normal") +
+      " · 200 sem (≤3 %) " + (s.cerca200 ? "sí" : "no") + " · capitulación " + (s.capitulacion ? "sí" : "no") + " · Supertrend semanal " + (s.bajista ? "bajista" : "alcista") +
       " → " + (s.compra ? (s.fuerte ? "FUERTE" : "normal") : s.cautela ? "con cautela (no se compra)" : s.comprada ? "zona ya comprada" : "sin señal") + (s.pausa ? " · cerraría bajo la pausa" : ""));
     const imp = importeRecomendado(ind, s);
     l.push("Importe: widget " + (s.importeWidget ? s.importeWidget + " €" : "—") + " · regla nueva " + (imp.importe ? imp.importe + " €" : "—") + " (" + imp.texto + ")");
