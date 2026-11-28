@@ -896,20 +896,23 @@ function dibujarIndicadores() {
     seriesInd.push(s);
   }
 
+  // Dos líneas (verde y roja) con huecos al cambiar de color, como en TradingView: sin el salto vertical.
   const datosSt = supertrendSemanalEnVista();
   if (datosSt.length) {
-    const st = chart.addLineSeries({
-      lineWidth: 2,
-      lineType: 1,
-      color: "#1D9E75",
-      priceLineVisible: false,
-      lastValueVisible: true,
-      title: "Supertrend sem.",
-      crosshairMarkerVisible: false,
-      autoscaleInfoProvider: () => null
-    });
-    st.setData(datosSt);
-    seriesInd.push(st);
+    const ultimo = datosSt[datosSt.length - 1].color;
+    for (const color of ["#1D9E75", "#E24B4A"]) {
+      const st = chart.addLineSeries({
+        lineWidth: 2,
+        color: color,
+        priceLineVisible: false,
+        lastValueVisible: color === ultimo,
+        title: color === ultimo ? "Supertrend sem." : "",
+        crosshairMarkerVisible: false,
+        autoscaleInfoProvider: () => null
+      });
+      st.setData(datosSt.map((p) => (p.color === color ? { time: p.time, value: p.value } : { time: p.time })));
+      seriesInd.push(st);
+    }
   }
 
   const rsi = chart.addLineSeries({
