@@ -437,6 +437,10 @@ function pintarCercanos() {
   }).join("");
 }
 
+// Tope mensual de gasto (decidido el 28 nov 2026): suma de todas las compras del mes, también las de fuera del plan.
+const TOPE_MENSUAL = 200;
+const MESES = ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre", "noviembre", "diciembre"];
+
 function resumenCartera() {
   let btc = 0;
   let total = 0;
@@ -453,8 +457,14 @@ function resumenCartera() {
 function pintarCartera() {
   const el = $("cartera");
   const r = resumenCartera();
+  const gastado = gastadoEsteMes();
+  const queda = Math.max(0, TOPE_MENSUAL - gastado);
+  const claseTope = queda < 20 ? "baja" : queda < 60 ? "aviso-txt" : "sube";
+  const mes = MESES[new Date().getUTCMonth()];
+  const lineaTope = "<div class=\"item\"><span>Gasto de " + mes + " <span class=\"sec\">tope " + TOPE_MENSUAL + " €</span></span><span class=\"" + claseTope + "\">" +
+    fmtEur(gastado, 2) + " de " + TOPE_MENSUAL + " € · quedan " + fmtEur(queda, 0) + "</span></div>";
   if (r.btc <= 0) {
-    el.innerHTML = "<div class=\"vacio\">Sin compras registradas.</div>";
+    el.innerHTML = lineaTope + "<div class=\"vacio\">Sin compras registradas.</div>";
     return;
   }
   const valor = isFinite(mercado.eur) ? r.btc * mercado.eur : NaN;
@@ -466,7 +476,8 @@ function pintarCartera() {
     "<div class=\"item\"><span>Invertido <span class=\"sec\">con comisiones</span></span><span>" + fmtEur(r.total, 2) + "</span></div>" +
     "<div class=\"item\"><span>Precio medio <span class=\"sec\">sin comisiones</span></span><span>" + fmtEur(r.medio) + "</span></div>" +
     "<div class=\"item\"><span>Valor actual</span><span>" + fmtEur(valor, 2) + "</span></div>" +
-    "<div class=\"item\"><span>Resultado</span><span class=\"" + clase + "\">" + fmtEur(resultado, 2) + " (" + fmtPct(pct) + ")</span></div>";
+    "<div class=\"item\"><span>Resultado</span><span class=\"" + clase + "\">" + fmtEur(resultado, 2) + " (" + fmtPct(pct) + ")</span></div>" +
+    lineaTope;
 }
 
 /* ---------- avisos dentro de la app ---------- */
@@ -1569,8 +1580,6 @@ function supertrendDir(hs, ls, cs, periodo, factor) {
   return dir;
 }
 
-// Tope mensual de gasto (decidido el 28 nov 2026): suma de todas las compras del mes, también las de fuera del plan.
-const TOPE_MENSUAL = 200;
 function gastadoEsteMes() {
   const mes = new Date().toISOString().slice(0, 7);
   return datos.compras.filter((c) => String(c.fecha || "").slice(0, 7) === mes).reduce((a, c) => a + (Number(c.total) || 0), 0);

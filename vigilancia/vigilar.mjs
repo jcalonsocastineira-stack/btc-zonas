@@ -276,9 +276,13 @@ function indicadoresEn(dias, i, semanas) {
 
 // Supertrend (10, 3) como en TradingView (ATR de Wilder). Devuelve la dirección de la última vela: 1 alcista, -1 bajista.
 function supertrendDir(hs, ls, cs, periodo, factor) {
+  return supertrendInfo(hs, ls, cs, periodo, factor).dir;
+}
+// Igual, pero devuelve también el nivel de la línea en la última vela.
+function supertrendInfo(hs, ls, cs, periodo, factor) {
   periodo = periodo || 10; factor = factor || 3;
   const n = cs.length;
-  if (n < periodo + 2) return NaN;
+  if (n < periodo + 2) return { dir: NaN, valor: NaN };
   let atr = NaN, sumaTr = 0, up = NaN, dn = NaN, dir = 1;
   for (let k = 0; k < n; k++) {
     const tr = k === 0 ? hs[k] - ls[k] : Math.max(hs[k] - ls[k], Math.abs(hs[k] - cs[k - 1]), Math.abs(ls[k] - cs[k - 1]));
@@ -294,7 +298,7 @@ function supertrendDir(hs, ls, cs, periodo, factor) {
     }
     up = u; dn = d;
   }
-  return dir;
+  return { dir: dir, valor: dir === 1 ? up : dn };
 }
 
 const claveCompra = (z) => (z.rearme ? z.id + "-" + z.rearme.desde : "");
@@ -478,6 +482,28 @@ async function main() {
     else registro.push(fila);
     estado.ultimoCierre = x.t;
     cambios = true;
+  }
+
+  // 1 b) Supertrend semanal (10, 3): aviso cuando cambia de color al cerrar una semana (velas semanales de Kraken)
+  {
+    const cerradasW = semanas.filter((w) => w.t + SEMANA <= AHORA);
+    const st = supertrendInfo(cerradasW.map((w) => w.h), cerradasW.map((w) => w.l), cerradasW.map((w) => w.c), 10, 3);
+    const ultimaW = cerradasW[cerradasW.length - 1];
+    if (isFinite(st.dir) && ultimaW) {
+      const previo = estado.stSemanal;
+      if (previo && previo.dir !== st.dir) {
+        const alcista = st.dir === 1;
+        await avisar("st-" + dia(ultimaW.t), alcista ? "Supertrend semanal: de rojo a verde 🟢" : "Supertrend semanal: de verde a rojo 🔴",
+          "La semana cerró en " + eur(ultimaW.c) + ". " + (alcista
+            ? "La tendencia de fondo pasa a alcista: vuelven a valer también las señales normales. La línea queda como soporte en " + eur(st.valor) + "."
+            : "La tendencia de fondo pasa a bajista: desde ahora solo se compran señales fuertes. La línea queda como techo en " + eur(st.valor) + "."),
+          4, [alcista ? "green_circle" : "red_circle"]);
+      }
+      if (!previo || previo.dir !== st.dir || previo.semana !== dia(ultimaW.t)) {
+        estado.stSemanal = { dir: st.dir, valor: Math.round(st.valor), semana: dia(ultimaW.t) };
+        cambios = true;
+      }
+    }
   }
 
   // 2) resultados a 30 y 90 días

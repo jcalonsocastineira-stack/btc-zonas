@@ -109,6 +109,7 @@ main {
 
 .sube { color: var(--verde); }
 .baja { color: var(--rojo); }
+.aviso-txt { color: var(--naranja); }
 
 .rejilla {
   display: grid;
