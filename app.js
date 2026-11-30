@@ -896,24 +896,29 @@ function dibujarIndicadores() {
     seriesInd.push(s);
   }
 
-  // Dos líneas (verde y roja) con huecos al cambiar de color, como en TradingView: sin el salto vertical.
+  // Un tramo por cada periodo del mismo color (verde alcista, rojo bajista), en escalones y sin unir los cambios.
   const datosSt = supertrendSemanalEnVista();
-  if (datosSt.length) {
-    const ultimo = datosSt[datosSt.length - 1].color;
-    for (const color of ["#1D9E75", "#E24B4A"]) {
-      const st = chart.addLineSeries({
-        lineWidth: 2,
-        color: color,
-        priceLineVisible: false,
-        lastValueVisible: color === ultimo,
-        title: color === ultimo ? "Supertrend sem." : "",
-        crosshairMarkerVisible: false,
-        autoscaleInfoProvider: () => null
-      });
-      st.setData(datosSt.map((p) => (p.color === color ? { time: p.time, value: p.value } : { time: p.time })));
-      seriesInd.push(st);
-    }
+  const tramos = [];
+  for (const p of datosSt) {
+    const t = tramos[tramos.length - 1];
+    if (t && t.color === p.color) t.datos.push({ time: p.time, value: p.value });
+    else tramos.push({ color: p.color, datos: [{ time: p.time, value: p.value }] });
   }
+  tramos.forEach((t, i) => {
+    const ultimo = i === tramos.length - 1;
+    const st = chart.addLineSeries({
+      lineWidth: 2,
+      lineType: 1,
+      color: t.color,
+      priceLineVisible: false,
+      lastValueVisible: ultimo,
+      title: ultimo ? (t.color === "#E24B4A" ? "Supertrend sem. · bajista" : "Supertrend sem. · alcista") : "",
+      crosshairMarkerVisible: false,
+      autoscaleInfoProvider: () => null
+    });
+    st.setData(t.datos);
+    seriesInd.push(st);
+  });
 
   const rsi = chart.addLineSeries({
     priceScaleId: "rsi",
