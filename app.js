@@ -27,7 +27,8 @@ const DATOS_SISTEMA = {
     { id: "c3", fecha: "2026-10-31", precio: 69721.29, btc: 0.000286, total: 20.94, comision: 1, nota: "Z3", zona: "z3" },
     { id: "c4", fecha: "2026-11-16", precio: 59213.25, btc: 0.000675, total: 40.97, comision: 1, nota: "Z5 señal fuerte", zona: "z5" },
     { id: "c5", fecha: "2026-11-22", precio: 54998.1, btc: 0.00090458, total: 50, comision: 0.25, nota: "Z6 señal fuerte · Bit2Me Pro, limitada", zona: "z6" },
-    { id: "c6", fecha: "2026-11-25", precio: 52485.1, btc: 0.0009467, total: 49.99, comision: 0.3, nota: "Fuera del plan · Bit2Me Pro (taker 0,6 %)", zona: "" }
+    { id: "c6", fecha: "2026-11-25", precio: 52485.1, btc: 0.0009467, total: 49.99, comision: 0.3, nota: "Fuera del plan · Bit2Me Pro (taker 0,6 %)", zona: "" },
+    { id: "c7", fecha: "2026-12-03", precio: 48800, btc: 0.0010195, total: 50, comision: 0.25, nota: "Fuera del plan · Bit2Me Pro, limitada (maker 0,5 %)", zona: "" }
   ],
   notas: [],
   eventos: []
@@ -2936,7 +2937,7 @@ function importar(ev) {
 }
 
 function restaurarSistema() {
-  if (!window.confirm("Esto sustituye tus datos actuales por las zonas y compras del sistema (25 nov 2026). ¿Continuar?")) return;
+  if (!window.confirm("Esto sustituye tus datos actuales por las zonas y compras del sistema (4 dic 2026). ¿Continuar?")) return;
   datos = copiaSistema();
   if (guardar()) {
     avisoTemporal("Datos del sistema restaurados.", "ok");
