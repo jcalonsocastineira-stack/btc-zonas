@@ -28,7 +28,8 @@ const DATOS_SISTEMA = {
     { id: "c4", fecha: "2026-11-16", precio: 59213.25, btc: 0.000675, total: 40.97, comision: 1, nota: "Z5 señal fuerte", zona: "z5" },
     { id: "c5", fecha: "2026-11-22", precio: 54998.1, btc: 0.00090458, total: 50, comision: 0.25, nota: "Z6 señal fuerte · Bit2Me Pro, limitada", zona: "z6" },
     { id: "c6", fecha: "2026-11-25", precio: 52485.1, btc: 0.0009467, total: 49.99, comision: 0.3, nota: "Fuera del plan · Bit2Me Pro (taker 0,6 %)", zona: "" },
-    { id: "c7", fecha: "2026-12-03", precio: 48800, btc: 0.0010195, total: 50, comision: 0.25, nota: "Fuera del plan · Bit2Me Pro, limitada (maker 0,5 %)", zona: "" }
+    { id: "c7", fecha: "2026-12-03", precio: 48800, btc: 0.0010195, total: 50, comision: 0.25, nota: "Fuera del plan · Bit2Me Pro, limitada (maker 0,5 %)", zona: "" },
+    { id: "c8", fecha: "2026-12-04", precio: 45900, btc: 0.00108391, total: 50, comision: 0.25, nota: "Fuera del plan (orden de mecha) · Bit2Me Pro, limitada (maker 0,5 %)", zona: "" }
   ],
   notas: [],
   eventos: []
