@@ -1,15 +1,21 @@
 {
- "ultimoCierre": 1796169600,
+ "ultimoCierre": 1796256000,
  "avisos": {
   "prov-2026-11-21": 1795259920,
   "precierre-2026-11-21": 1795300672,
   "cierre-2026-11-21": 1795306994,
   "evento-2026-11-25-PCE + PIB de EE. UU.": 1795530008,
   "entra-Z7-2026-12-03": 1796297404,
-  "evento-2026-12-04-Empleo de EE. UU.": 1796304659
+  "evento-2026-12-04-Empleo de EE. UU.": 1796304659,
+  "pausa-2026-12-03": 1796342468,
+  "entra-Z7-2026-12-04": 1796342468
  },
  "rotas": {},
- "pausa": null,
+ "pausa": {
+  "fecha": "2026-12-03",
+  "t": 1796256000,
+  "cierre": 48821
+ },
  "rearmadas": {},
  "sincronizado": {
   "ts": 1795534949044,
