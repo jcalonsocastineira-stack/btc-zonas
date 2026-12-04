@@ -455,6 +455,10 @@ async function main() {
       estado.pausa = { fecha: dia(x.t), t: x.t, cierre: Math.round(x.c) };
       await avisar("pausa-" + dia(x.t), "Compras en pausa", "Cierre del " + fecha + " en " + eur(x.c) + ", por debajo de " + eur(PAUSA()) + ". No habrá señales de compra hasta que lo revises y toques «Reanudar» en la app.", 5, ["rotating_light"]);
     }
+    // Criterio para reanudar (3 dic 2026): un cierre de vuelta por encima del nivel de pausa.
+    if (estado.pausa && PAUSA() && x.c >= PAUSA() && x.t > estado.pausa.t) {
+      await avisar("recupera-" + dia(x.t), "Cierre por encima de la pausa ✅", "Cierre del " + fecha + " en " + eur(x.c) + ", de vuelta sobre " + eur(PAUSA()) + ". Se cumple el criterio para reanudar: toca «Reanudar compras» en la app.", 5, ["white_check_mark"]);
+    }
     if (estado.pausa && s.compra) {
       s.compra = false;
       s.pausada = true;
@@ -468,7 +472,7 @@ async function main() {
       await avisar("cierre-" + dia(x.t), "Señal " + (s.fuerte ? "FUERTE" : "normal") + " en " + s.zona.id + " · cierre " + fecha,
         "Cierre " + eur(x.c) + " · " + resumen(ind, s) + ". Importe: widget " + s.importeWidget + " € · regla nueva " + (regla ? regla + " €" : "no compra") + ". Revísalo en la app (Análisis → Última vela cerrada).", 5, ["moneybag"]);
     } else if (s.pausada) {
-      await avisar("cierre-" + dia(x.t), "Señal en pausa · " + s.zona.id, "Habría señal en " + s.zona.id + " (cierre " + eur(x.c) + "), pero las compras están en pausa desde el " + estado.pausa.fecha + ". Revísalo y toca «Reanudar» en la app si procede.", 4, ["pause_button"]);
+      await avisar("cierre-" + dia(x.t), "Señal en pausa · " + s.zona.id, "Vela de giro en " + s.zona.id + " (cierre " + eur(x.c) + ", " + (s.fuerte ? "fuerte" : "normal") + "). Las compras están en pausa desde el " + estado.pausa.fecha + ": se cumple el criterio para reanudar. Toca «Reanudar compras» en la app y compra.", 4, ["pause_button"]);
     } else if (estado.avisos["prov-" + dia(x.t)]) {
       const motivo = s.cautela ? "queda con cautela (no se compra)" : s.senal && s.comprada ? s.zona.id + " ya está comprada" : "no se ha confirmado";
       await avisar("cierre-" + dia(x.t), "Cierre " + fecha + ": sin compra", "La señal provisional " + motivo + ". Cierre " + eur(x.c) + ".", 3, ["information_source"]);
