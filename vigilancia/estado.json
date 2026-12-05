@@ -23,7 +23,7 @@
  },
  "rearmadas": {},
  "sincronizado": {
-  "ts": 1796375692641,
+  "ts": 1796432592368,
   "zonas": [
    {
     "id": "Z2",
@@ -67,7 +67,7 @@
     "id": "Z7",
     "min": 47400,
     "max": 49500,
-    "estado": "activa"
+    "estado": "rota"
    },
    {
     "id": "Z8",
