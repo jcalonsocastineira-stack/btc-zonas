@@ -17,7 +17,8 @@ const DATOS_SISTEMA = {
     { id: "z4", nombre: "Z4", tipo: "zona", min: 58500, max: 62300, estado: "rota", nota: "Rota el 14 nov. Se reactiva con 2 cierres seguidos por encima de 59.500 €" },
     { id: "z5", nombre: "Z5", tipo: "zona", min: 55500, max: 57500, estado: "rota", nota: "Comprada el 16 nov. Rota el 20 nov (cierre 53.688 €). Ahora hace de resistencia" },
     { id: "z6", nombre: "Z6", tipo: "zona", min: 50700, max: 52500, estado: "comprada", nota: "Comprada el 22 nov (señal fuerte de la vela del 21). Fibonacci 61,8 % del ciclo en 50.423 €" },
-    { id: "z7", nombre: "Z7", tipo: "zona", min: 47400, max: 49500, estado: "activa", nota: "Banda inferior de Bollinger semanal + mínimos de sep. 2024. Solo con Reanudar (queda bajo la pausa)" },
+    { id: "z7", nombre: "Z7", tipo: "zona", min: 47400, max: 49500, estado: "rota", nota: "Banda inferior de Bollinger semanal + mínimos de sep. 2024. Solo con Reanudar (queda bajo la pausa)" },
+    { id: "z8", nombre: "Z8", tipo: "zona", min: 38000, max: 42400, estado: "comprada", nota: "Comprada el 7 dic (señal fuerte de la vela del 6). 70,5 % del ciclo en 42.382 €; nodo de volumen dic. 2023–feb. 2024" },
     { id: "res", nombre: "Resistencia", tipo: "resistencia", min: 73000, max: 74600, estado: "activa", nota: "" },
     { id: "pausa", nombre: "Pausa", tipo: "pausa", min: 50650, max: null, estado: "activa", nota: "Sin compras automáticas si una vela cierra por debajo, hasta tocar Reanudar" }
   ],
@@ -30,7 +31,8 @@ const DATOS_SISTEMA = {
     { id: "c6", fecha: "2026-11-25", precio: 52485.1, btc: 0.0009467, total: 49.99, comision: 0.3, nota: "Fuera del plan · Bit2Me Pro (taker 0,6 %)", zona: "" },
     { id: "c7", fecha: "2026-12-03", precio: 48800, btc: 0.00101947, total: 50, comision: 0.25, nota: "Fuera del plan · Bit2Me Pro, limitada (maker 0,5 %)", zona: "" },
     { id: "c8", fecha: "2026-12-04", precio: 45900, btc: 0.00108391, total: 50, comision: 0.25, nota: "Fuera del plan (orden de mecha) · Bit2Me Pro, limitada (maker 0,5 %)", zona: "" },
-    { id: "c9", fecha: "2026-12-05", precio: 37800, btc: 0.00133617, total: 50.76, comision: 0.25, nota: "Fuera del plan (orden de mecha) · Bit2Me Pro, limitada (maker 0,5 %)", zona: "" }
+    { id: "c9", fecha: "2026-12-05", precio: 37800, btc: 0.00133617, total: 50.76, comision: 0.25, nota: "Fuera del plan (orden de mecha) · Bit2Me Pro, limitada (maker 0,5 %)", zona: "" },
+    { id: "c10", fecha: "2026-12-07", precio: 42900, btc: 0.00057986, total: 25, comision: 0.12, nota: "Z8 señal fuerte (vela de giro del 6 dic) · Bit2Me Pro, limitada (maker 0,5 %)", zona: "z8" }
   ],
   notas: [],
   eventos: []
@@ -2939,7 +2941,7 @@ function importar(ev) {
 }
 
 function restaurarSistema() {
-  if (!window.confirm("Esto sustituye tus datos actuales por las zonas y compras del sistema (6 dic 2026). ¿Continuar?")) return;
+  if (!window.confirm("Esto sustituye tus datos actuales por las zonas y compras del sistema (7 dic 2026). ¿Continuar?")) return;
   datos = copiaSistema();
   if (guardar()) {
     avisoTemporal("Datos del sistema restaurados.", "ok");
