@@ -33,6 +33,7 @@ const AHORA = process.env.AHORA ? Number(process.env.AHORA) : Math.floor(Date.no
 
 const nf = new Intl.NumberFormat("es-ES", { maximumFractionDigits: 0 });
 const nf1 = new Intl.NumberFormat("es-ES", { maximumFractionDigits: 1 });
+const nf2 = new Intl.NumberFormat("es-ES", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const eur = (n) => nf.format(Math.round(n)) + " €";
 const dia = (t) => new Date(t * 1000).toISOString().slice(0, 10);
 const fechaCorta = (t) => new Date(t * 1000).toLocaleDateString("es-ES", { day: "numeric", month: "short", timeZone: "UTC" });
@@ -362,15 +363,32 @@ function eventoCerca(desde, horas) {
   return null;
 }
 
+// Importe escalonado (aprobado el 9 dic 2026): cuanto más barato (múltiplo de Mayer), más se compra.
+function tramoMayer(mayer, bajo200w) {
+  if (bajo200w || mayer < 0.8) return { nombre: "zona profunda", normal: 40, fuerte: 50 };
+  if (mayer < 1.0) return { nombre: "barato", normal: 30, fuerte: 40 };
+  if (mayer < 1.3) return { nombre: "neutro", normal: 20, fuerte: 30 };
+  return { nombre: "caro", normal: 0, fuerte: 20 };
+}
+
 function importeRegla(ind, s, miedo, momento) {
   if (!s.compra) return 0;
-  const base = s.cerca200 && s.capitulacion ? 50 : s.mult >= 2 ? 40 : 20;
+  const mayer = ind.x.c / ind.sma200;
+  const t = tramoMayer(mayer, isFinite(ind.ma200w) && ind.x.c < ind.ma200w);
+  const base = s.mult >= 2 ? t.fuerte : t.normal;
+  if (!base) return 0;
   const dist = ind.x.c > s.zona.min ? (ind.x.c - s.zona.min) / ind.x.c : 0;
-  let imp = Math.min(base, dist > 0 ? 2.5 / dist : base);
+  const riesgo = 2.5 * base / 20;
+  let imp = Math.min(base, dist > 0 ? riesgo / dist : base);
   if (eventoCerca(momento, 24)) imp /= 2;
   if (miedo > 75) imp /= 2;
   imp = Math.floor(imp / 5) * 5;
   return imp >= 20 ? imp : 0;
+}
+
+function textoMayer(ind) {
+  const m = ind.x.c / ind.sma200;
+  return "Mayer " + nf2.format(m) + " (" + tramoMayer(m, isFinite(ind.ma200w) && ind.x.c < ind.ma200w).nombre + ")";
 }
 
 function resumen(ind, s) {
@@ -379,7 +397,7 @@ function resumen(ind, s) {
 }
 
 // ---------- registro ----------
-const CABECERA = "fecha,cierre,minimo,zona,resultado,importe_widget,importe_regla,rsi,vol_rel,cerca200,capitulacion,bajista,cierre_30d,rent_30d,cierre_90d,rent_90d,adx,vixfix,wt1";
+const CABECERA = "fecha,cierre,minimo,zona,resultado,importe_widget,importe_regla,rsi,vol_rel,cerca200,capitulacion,bajista,cierre_30d,rent_30d,cierre_90d,rent_90d,adx,vixfix,wt1,mayer";
 
 function leerRegistro() {
   if (!fs.existsSync(F_REGISTRO)) return [];
@@ -451,6 +469,16 @@ async function main() {
         await avisar("rota-" + z.id + "-" + dia(x.t), z.id + " rota", "La vela del " + fecha + " cerró en " + eur(x.c) + ", por debajo de " + eur(z.min) + ".", 4, ["warning"]);
       }
     }
+    // Aviso de zona profunda (Mayer bajo 0,8): una vez por episodio.
+    if (isFinite(ind.sma200)) {
+      const m = x.c / ind.sma200;
+      if (m < 0.8 && !estado.profunda) {
+        estado.profunda = dia(x.t);
+        await avisar("profunda-" + dia(x.t), "Zona profunda: Mayer " + nf2.format(m), "Cierre del " + fecha + " en " + eur(x.c) + ", un " + nf1.format((1 - m) * 100) + " % bajo la media de 200 días. Las señales compran más: 40 € normal y 50 € fuerte, con rearme. La reserva se puede usar.", 4, ["gem"]);
+      } else if (m >= 0.9 && estado.profunda) {
+        delete estado.profunda;
+      }
+    }
     if (PAUSA() && ind.previa && x.c < PAUSA() && ind.previa.c >= PAUSA() && !estado.pausa) {
       estado.pausa = { fecha: dia(x.t), t: x.t, cierre: Math.round(x.c) };
       await avisar("pausa-" + dia(x.t), "Compras en pausa", "Cierre del " + fecha + " en " + eur(x.c) + ", por debajo de " + eur(PAUSA()) + ". No habrá señales de compra hasta que lo revises y toques «Reanudar» en la app.", 5, ["rotating_light"]);
@@ -470,7 +498,7 @@ async function main() {
 
     if (s.compra) {
       await avisar("cierre-" + dia(x.t), "Señal " + (s.fuerte ? "FUERTE" : "normal") + " en " + s.zona.id + " · cierre " + fecha,
-        "Cierre " + eur(x.c) + " · " + resumen(ind, s) + ". Importe: widget " + s.importeWidget + " € · regla nueva " + (regla ? regla + " €" : "no compra") + ". Revísalo en la app (Análisis → Última vela cerrada).", 5, ["moneybag"]);
+        "Cierre " + eur(x.c) + " · " + resumen(ind, s) + ". " + textoMayer(ind) + ". Importe: " + (regla ? regla + " €" : "no compra") + ". Revísalo en la app (Análisis → Última vela cerrada).", 5, ["moneybag"]);
     } else if (s.pausada) {
       await avisar("cierre-" + dia(x.t), "Señal en pausa · " + s.zona.id, "Vela de giro en " + s.zona.id + " (cierre " + eur(x.c) + ", " + (s.fuerte ? "fuerte" : "normal") + "). Las compras están en pausa desde el " + estado.pausa.fecha + ": se cumple el criterio para reanudar. Toca «Reanudar compras» en la app y compra.", 4, ["pause_button"]);
     } else if (estado.avisos["prov-" + dia(x.t)]) {
@@ -480,7 +508,8 @@ async function main() {
 
     const fila = [dia(x.t), Math.round(x.c), Math.round(x.l), s.zona ? s.zona.id : "", textoResultado(s), s.importeWidget, regla,
       ind.rsi.toFixed(1), ind.volRel.toFixed(2), s.cerca200 ? 1 : 0, s.capitulacion ? 1 : 0, s.bajista ? 1 : 0, "", "", "", "", isFinite(ind.adx) ? ind.adx.toFixed(1) : "",
-      ind.vix && isFinite(ind.vix.valor) ? (ind.vix.alerta ? 1 : 0) : "", isFinite(ind.wt) ? ind.wt.toFixed(1) : ""];
+      ind.vix && isFinite(ind.vix.valor) ? (ind.vix.alerta ? 1 : 0) : "", isFinite(ind.wt) ? ind.wt.toFixed(1) : "",
+      isFinite(ind.sma200) ? (ind.x.c / ind.sma200).toFixed(3) : ""];
     const k = registro.findIndex((r) => r[0] === fila[0]);
     if (k >= 0) registro[k] = fila;
     else registro.push(fila);
@@ -544,7 +573,7 @@ async function main() {
     if (s.compra) {
       const regla = importeRegla(ind, s, miedo, viva.t + DIA);
       await avisar("prov-" + hoy, "Señal provisional " + (s.fuerte ? "FUERTE" : "normal") + " en " + s.zona.id,
-        "Precio " + eur(viva.c) + " · " + resumen(ind, s) + ". Cierre en " + quedanTxt + ". Importe: widget " + s.importeWidget + " € · regla nueva " + (regla ? regla + " €" : "no compra") + ". Todavía no compres.", 4, ["hourglass"]);
+        "Precio " + eur(viva.c) + " · " + resumen(ind, s) + ". Cierre en " + quedanTxt + ". Importe: " + (regla ? regla + " €" : "no compra") + ". Todavía no compres.", 4, ["hourglass"]);
       if (quedan <= 5400) {
         await avisar("precierre-" + hoy, "Cierre en " + quedanTxt + ": la señal sigue", "Precio " + eur(viva.c) + ". Si se mantiene, a la 1:00 habrá señal " + (s.fuerte ? "FUERTE" : "normal") + " en " + s.zona.id + ".", 4, ["alarm_clock"]);
       }

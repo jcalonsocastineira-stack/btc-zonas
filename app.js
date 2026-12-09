@@ -467,7 +467,8 @@ function pintarCartera() {
   const claseTope = queda < 20 ? "baja" : queda < 60 ? "aviso-txt" : "sube";
   const mes = MESES[new Date().getUTCMonth()];
   const lineaTope = "<div class=\"item\"><span>Gasto de " + mes + " <span class=\"sec\">tope " + TOPE_MENSUAL + " €</span></span><span class=\"" + claseTope + "\">" +
-    fmtEur(gastado, 2) + " de " + TOPE_MENSUAL + " € · quedan " + fmtEur(queda, 0) + "</span></div>";
+    fmtEur(gastado, 2) + " de " + TOPE_MENSUAL + " € · quedan " + fmtEur(queda, 0) + "</span></div>" +
+    "<div class=\"item\"><span>Reserva para zonas profundas <span class=\"sec\">máx. " + RESERVA_MAX + " €</span></span><span>" + fmtEur(ana.d.length ? reservaDisponible() : 0, 0) + "</span></div>";
   if (r.btc <= 0) {
     el.innerHTML = lineaTope + "<div class=\"vacio\">Sin compras registradas.</div>";
     return;
@@ -1593,9 +1594,51 @@ function supertrendDir(hs, ls, cs, periodo, factor) {
   return dir;
 }
 
+function gastadoMes(mes) {
+  return datos.compras.filter((c) => String(c.fecha || "").slice(0, 7) === mes && !c.reserva).reduce((a, c) => a + (Number(c.total) || 0), 0);
+}
+
 function gastadoEsteMes() {
-  const mes = new Date().toISOString().slice(0, 7);
-  return datos.compras.filter((c) => String(c.fecha || "").slice(0, 7) === mes).reduce((a, c) => a + (Number(c.total) || 0), 0);
+  return gastadoMes(new Date().toISOString().slice(0, 7));
+}
+
+// Reserva para zonas profundas (aprobada el 9 dic 2026): lo no gastado en un mes que termina con
+// el precio caro (Mayer > 1,3) se guarda, hasta 400 €; se usa solo con Mayer < 0,8 y señal.
+const RESERVA_MAX = 400;
+const RESERVA_DESDE = "2026-12";
+
+function mayerEnFecha(tiempo) {
+  const v = ana.d.filter((x) => x.time <= tiempo);
+  if (v.length < 200) return NaN;
+  const ult = v.slice(-200);
+  return v[v.length - 1].close / (ult.reduce((a, x) => a + x.close, 0) / 200);
+}
+
+function reservaDisponible() {
+  const mesActual = new Date().toISOString().slice(0, 7);
+  let saldo = 0;
+  let [a, m] = RESERVA_DESDE.split("-").map(Number);
+  for (;;) {
+    const mes = a + "-" + String(m).padStart(2, "0");
+    if (mes >= mesActual) break;
+    const finMes = Date.UTC(a, m, 1) / 1000 - 86400;
+    const mayer = mayerEnFecha(finMes);
+    if (isFinite(mayer) && mayer > 1.3) saldo += Math.max(0, TOPE_MENSUAL - gastadoMes(mes));
+    saldo -= datos.compras.filter((c) => c.reserva && String(c.fecha || "").slice(0, 7) === mes).reduce((x, c) => x + (Number(c.total) || 0), 0);
+    saldo = Math.max(0, Math.min(RESERVA_MAX, saldo));
+    m += 1;
+    if (m > 12) { m = 1; a += 1; }
+  }
+  saldo -= datos.compras.filter((c) => c.reserva && String(c.fecha || "").slice(0, 7) === mesActual).reduce((x, c) => x + (Number(c.total) || 0), 0);
+  return Math.max(0, saldo);
+}
+
+// Importe escalonado (aprobado el 9 dic 2026).
+function tramoMayer(mayer, bajo200w) {
+  if (bajo200w || mayer < 0.8) return { nombre: "zona profunda", normal: 40, fuerte: 50, profundo: true };
+  if (mayer < 1.0) return { nombre: "barato", normal: 30, fuerte: 40, profundo: false };
+  if (mayer < 1.3) return { nombre: "neutro", normal: 20, fuerte: 30, profundo: false };
+  return { nombre: "caro", normal: 0, fuerte: 20, profundo: false };
 }
 
 // Réplica de evaluate2 y verdict2 del widget de Scriptable (modelo v2).
@@ -1714,19 +1757,17 @@ function importeRecomendado(ind, s) {
   if (s.pausada && !s.comprada) return { importe: 0, texto: "Compras en pausa: reanuda en Bitácora → Sistema si procede." };
   if (s.comprada) return { importe: 0, texto: s.zona.nombre + " ya está comprada: una compra por zona." };
   if (s.cautela) return { importe: 0, texto: "Señal con cautela (Supertrend semanal bajista y sin señal fuerte): no se compra." };
-  let base = 20;
-  let calidad = "normal";
-  if (s.cerca200 && s.capitulacion) {
-    base = 50;
-    calidad = "capitulación y 200 semanas";
-  } else if (s.mult >= 2) {
-    base = 40;
-    calidad = s.cerca200 ? "200 semanas" : "capitulación";
-  }
   const entrada = ind.hoy.close;
+  const mayer = entrada / ind.ma200d;
+  const t = tramoMayer(mayer, isFinite(ind.ma200w) && entrada < ind.ma200w);
+  const fuerte = s.mult >= 2;
+  const base = fuerte ? t.fuerte : t.normal;
+  const calidad = (fuerte ? "señal fuerte" : "señal normal") + " · Mayer " + mayer.toLocaleString("es-ES", { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + " (" + t.nombre + ")";
+  if (!base) return { importe: 0, detalles: [["Tabla escalonada", calidad + " → no se compra"]], texto: "Precio caro (Mayer por encima de 1,3): solo se compran señales fuertes." };
   const invalidacion = s.zona.min;
   const distancia = entrada > invalidacion ? (entrada - invalidacion) / entrada : 0;
-  const tope = distancia > 0 ? 2.5 / distancia : Infinity;
+  const riesgo = 2.5 * base / 20;
+  const tope = distancia > 0 ? riesgo / distancia : Infinity;
   let importe = Math.min(base, tope);
   const recortes = [];
   const ev = eventoProximo(24);
@@ -1742,21 +1783,26 @@ function importeRecomendado(ind, s) {
     importe /= 2;
     recortes.push("liquidez sin barrer debajo");
   }
-  const restante = Math.max(0, TOPE_MENSUAL - gastadoEsteMes());
+  const restanteMes = Math.max(0, TOPE_MENSUAL - gastadoEsteMes());
+  const reserva = t.profundo ? reservaDisponible() : 0;
+  const restante = restanteMes + reserva;
   if (importe > restante) {
     importe = restante;
-    recortes.push("tope mensual de " + TOPE_MENSUAL + " € (quedan " + Math.floor(restante) + " € este mes)");
+    recortes.push("tope mensual de " + TOPE_MENSUAL + " € (quedan " + Math.floor(restanteMes) + " €" + (reserva ? " + " + Math.floor(reserva) + " € de reserva" : "") + ")");
   }
   const redondeado = Math.floor(importe / 5) * 5;
+  const usaReserva = redondeado > restanteMes;
   const partes = [
-    "calidad: " + calidad + " (" + base + " €)",
-    "riesgo hasta " + s.zona.nombre + " " + miles(invalidacion) + " €: " + fmtPct(-distancia * 100) + (isFinite(tope) ? " → tope " + Math.floor(tope) + " €" : ""),
-    recortes.length ? "recortes: " + recortes.join(", ") : "sin recortes"
-  ];
+    calidad + ": " + base + " €",
+    "riesgo hasta " + s.zona.nombre + " " + miles(invalidacion) + " €: " + fmtPct(-distancia * 100) + (isFinite(tope) && tope < base ? " → tope " + Math.floor(tope) + " €" : ""),
+    recortes.length ? "recortes: " + recortes.join(", ") : "sin recortes",
+    usaReserva ? "usa " + (redondeado - Math.floor(restanteMes)) + " € de la reserva" : ""
+  ].filter(Boolean);
   const detalles = [
-    ["Calidad", calidad + " (máx. " + base + " €)"],
-    ["Riesgo hasta " + s.zona.nombre + " (" + miles(invalidacion) + " €)", (distancia * 100).toLocaleString("es-ES", { maximumFractionDigits: 1 }) + " %" + (isFinite(tope) ? " → máx. " + Math.floor(tope) + " €" : "")],
-    ["Recortes", recortes.length ? recortes.join(", ") : "ninguno"]
+    ["Tabla escalonada", calidad + " → " + base + " €"],
+    ["Riesgo hasta " + s.zona.nombre + " (" + miles(invalidacion) + " €)", (distancia * 100).toLocaleString("es-ES", { maximumFractionDigits: 1 }) + " %" + (isFinite(tope) && tope < base ? " → máx. " + Math.floor(tope) + " €" : " · dentro del límite")],
+    ["Recortes", recortes.length ? recortes.join(", ") : "ninguno"],
+    ["Reserva para zonas profundas", t.profundo ? fmtEur(reserva, 0) + " disponibles" : "solo con Mayer bajo 0,8"]
   ];
   if (redondeado < 20) {
     return { importe: 0, detalles: detalles, texto: (restante < 20 ? "Tope mensual de " + TOPE_MENSUAL + " € alcanzado (quedan " + Math.floor(restante) + " €). " : "Sale " + Math.floor(importe) + " €: menos de 20 €, no compensa por la comisión. ") + partes.join(" · ") };
@@ -1818,8 +1864,7 @@ function pintarCerrada() {
   const clase = r.s.compra ? "sube" : r.s.rota || r.s.pausa ? "baja" : "";
   let html = filaHtml("<b>Resultado</b>", "<b>" + esc(r.resultado) + "</b>", clase);
   if (r.s.compra) {
-    html += filaHtml("Importe del widget", r.s.importeWidget + " €");
-    html += filaHtml("Importe regla nueva", r.imp.importe ? r.imp.importe + " €" : "no compra", r.imp.importe ? "sube" : "");
+    html += filaHtml("Importe recomendado", r.imp.importe ? r.imp.importe + " €" : "no compra", r.imp.importe ? "sube" : "");
   }
   html += filaHtml("Cierre · mínimo", miles(v.close) + " · " + miles(v.low) + " €");
   html += filaHtml("Rechazo · confirmación", (r.s.rechazo ? "sí" : "no") + " (cierre al " + Math.round(r.s.posCierre * 100) + " %) · " + (r.s.confirmacion ? "sí" : "no") + " (RSI " + r.ind.rsiD.toLocaleString("es-ES", { maximumFractionDigits: 1 }) + ")");
@@ -1875,14 +1920,14 @@ function pintarAnalisis() {
     for (const r of infoRearme()) {
       html += filaHtml("Rearme " + esc(r.zona.nombre), "si cierra bajo " + miles(r.umbral) + " € y sobre " + miles(r.suelo) + " € (compra a " + miles(Number(r.compra.precio)) + " €)");
     }
-    html += "<div class=\"vacio\">Misma lógica que el widget (modelo v2). El volumen es parcial hasta el cierre. La app no conoce tu espera entre compras: si el widget la tiene activa, manda el widget.</div>";
+    html += "<div class=\"vacio\">Lógica del modelo v2 con filtro de tendencia. El volumen es parcial hasta el cierre.</div>";
     elSenal.innerHTML = html;
 
     const imp = importeRecomendado(ind, s);
     const widget = s.importeWidget;
     $("a-importe").innerHTML =
-      filaHtml("Widget (regla actual)", widget ? widget + " €" : "—") +
-      filaHtml("Regla nueva (hasta 50 €)", imp.importe ? "<b>" + imp.importe + " €</b>" : "—", imp.importe ? "sube" : "") +
+      filaHtml("Importe recomendado <span class=\"sec\">tabla escalonada · máx. 50 €</span>", imp.importe ? "<b>" + imp.importe + " €</b>" : "—", imp.importe ? "sube" : "") +
+      filaHtml("<span class=\"sec\">Antigua regla del widget</span>", "<span class=\"sec\">" + (widget ? widget + " €" : "—") + "</span>") +
       (imp.detalles
         ? imp.detalles.map((d) => filaHtml("<span class=\"sec\">" + esc(d[0]) + "</span>", "<span class=\"sec\">" + esc(d[1]) + "</span>")).join("")
         : "<div class=\"vacio\">" + esc(imp.texto) + "</div>");
@@ -1895,6 +1940,7 @@ function pintarAnalisis() {
       filaHtml("ADX 14 <span class=\"sec\">en observación</span>", f1(ind.adx) + (ind.adx > 40 ? " · tendencia muy fuerte" : ind.adx > 25 ? " · tendencia fuerte" : " · tendencia débil"), ind.adx > 25 ? "sube" : "") +
       filaHtml("Vix Fix <span class=\"sec\">en observación · pánico vendedor</span>", f1(ind.vix.valor) + (ind.vix.alerta ? " · en alerta" : " · normal"), ind.vix.alerta ? "sube" : "") +
       filaHtml("WaveTrend <span class=\"sec\">en observación · < −60 sobreventa extrema</span>", f1(ind.wt) + (ind.wt < -60 ? " · sobreventa extrema" : ind.wt < -53 ? " · sobreventa" : ""), ind.wt < -60 ? "sube" : "") +
+      filaHtml("Múltiplo de Mayer <span class=\"sec\">precio / media 200 d · marca el importe</span>", (ind.hoy.close / ind.ma200d).toLocaleString("es-ES", { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + " · " + tramoMayer(ind.hoy.close / ind.ma200d, isFinite(ind.ma200w) && ind.hoy.close < ind.ma200w).nombre) +
       filaHtml("Media 200 días", fmtEur(ind.ma200d) + distanciaA(ind.ma200d)) +
       filaHtml("Media 20 semanas", fmtEur(ind.ma20w) + distanciaA(ind.ma20w)) +
       filaHtml("Media 200 semanas", fmtEur(ind.ma200w) + distanciaA(ind.ma200w)) +
@@ -2033,7 +2079,7 @@ function textoParaClaude() {
   l.push("BTC Zonas · " + ahora.toLocaleString("es-ES", { day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" }) + " (hora de España)");
   l.push("Precio: " + fmtEur(mercado.eur) + " (" + (mercado.fuente || "—") + ") · " + miles(mercado.usd) + " $ · 24 h " + fmtPct(mercado.cambio24));
   const rc = resumenCerrada();
-  if (rc) l.push("Última vela cerrada (" + rc.fecha + "): " + rc.resultado + " · cierre " + miles(rc.ind.hoy.close) + " · mínimo " + miles(rc.ind.hoy.low) + (rc.s.compra ? " · widget " + rc.s.importeWidget + " € · regla nueva " + (rc.imp.importe ? rc.imp.importe + " €" : "no compra") : "") + " · RSI " + rc.ind.rsiD.toLocaleString("es-ES", { maximumFractionDigits: 1 }) + " · volumen " + rc.ind.volRel.toLocaleString("es-ES", { maximumFractionDigits: 2 }) + "×");
+  if (rc) l.push("Última vela cerrada (" + rc.fecha + "): " + rc.resultado + " · cierre " + miles(rc.ind.hoy.close) + " · mínimo " + miles(rc.ind.hoy.low) + (rc.s.compra ? " · importe " + (rc.imp.importe ? rc.imp.importe + " €" : "no compra") : "") + " · RSI " + rc.ind.rsiD.toLocaleString("es-ES", { maximumFractionDigits: 1 }) + " · volumen " + rc.ind.volRel.toLocaleString("es-ES", { maximumFractionDigits: 2 }) + "×");
   const ind = indicadores();
   if (ind) {
     const v = ind.hoy;
@@ -2041,6 +2087,7 @@ function textoParaClaude() {
     l.push("Vela diaria en curso (cierra en " + $("p-cierre").textContent + "): apertura " + miles(v.open) + " · máx " + miles(v.high) + " · mín " + miles(v.low) + " · actual " + miles(v.close) + " · volumen " + f1(v.vol) + " BTC (" + ind.volRel.toLocaleString("es-ES", { maximumFractionDigits: 2 }) + "× media 20 d)");
     l.push("ADX 14 (en observación): " + f1(ind.adx) + " · Vix Fix (en observación): " + f1(ind.vix.valor) + (ind.vix.alerta ? " en alerta" : " normal") + " · WaveTrend (en observación): " + f1(ind.wt));
     l.push("RSI diario " + f1(ind.rsiD) + " · RSI semanal " + f1(ind.rsiW) + " · Bollinger diario " + miles(ind.bbInf) + " / " + miles(ind.bbMed) + " / " + miles(ind.bbSup));
+    l.push("Múltiplo de Mayer: " + (ind.hoy.close / ind.ma200d).toLocaleString("es-ES", { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + " (" + tramoMayer(ind.hoy.close / ind.ma200d, isFinite(ind.ma200w) && ind.hoy.close < ind.ma200w).nombre + ")");
     l.push("Medias: 200 d " + miles(ind.ma200d) + distanciaA(ind.ma200d) + " · 20 sem " + miles(ind.ma20w) + distanciaA(ind.ma20w) + " · 200 sem " + miles(ind.ma200w) + distanciaA(ind.ma200w));
     l.push("Retroceso desde máx. 182 d (" + miles(ind.max182) + "): " + f1(ind.retroceso) + " %");
     const fc = fibCiclo();
@@ -2053,7 +2100,7 @@ function textoParaClaude() {
       " · 200 sem (≤3 %) " + (s.cerca200 ? "sí" : "no") + " · capitulación " + (s.capitulacion ? "sí" : "no") + " · Supertrend semanal " + (s.bajista ? "bajista" : "alcista") +
       " → " + (s.compra ? (s.fuerte ? "FUERTE" : "normal") : s.cautela ? "con cautela (no se compra)" : s.comprada ? "zona ya comprada" : "sin señal") + (s.pausa ? " · cerraría bajo la pausa" : ""));
     const imp = importeRecomendado(ind, s);
-    l.push("Importe: widget " + (s.importeWidget ? s.importeWidget + " €" : "—") + " · regla nueva " + (imp.importe ? imp.importe + " €" : "—") + " (" + imp.texto + ")");
+    l.push("Importe recomendado: " + (imp.importe ? imp.importe + " €" : "—") + " (" + imp.texto + ") · reserva " + Math.floor(reservaDisponible()) + " € · gasto del mes " + Math.round(gastadoEsteMes()) + " de " + TOPE_MENSUAL + " €");
   } else {
     l.push("Indicadores: sin datos de velas.");
   }
@@ -2151,7 +2198,7 @@ function resultadoEn(precio) {
     texto = (s.zonaRota ? s.zonaRota.nombre : "Zona") + " rota";
     tipo = "rota";
   } else if (s.compra) {
-    texto = (s.fuerte ? "FUERTE" : "Normal") + " · widget " + s.importeWidget + " € · regla " + (imp.importe ? imp.importe + " €" : "no compra");
+    texto = (s.fuerte ? "FUERTE" : "Normal") + " · importe " + (imp.importe ? imp.importe + " €" : "no compra");
     tipo = s.fuerte ? "fuerte" : "normal";
   } else if (s.senal && s.pausada && !s.comprada) {
     texto = "En pausa: no se compra";
@@ -2238,8 +2285,7 @@ function pintarSimulacion() {
   else if (s.senal && s.comprada) resultado = "Zona ya comprada";
   let html = filaHtml("<b>Resultado</b>", "<b>" + esc(resultado) + "</b>", clase);
   if (s.compra) {
-    html += filaHtml("Importe del widget", s.importeWidget + " €");
-    html += filaHtml("Importe regla nueva", imp.importe ? imp.importe + " €" : "no compra", imp.importe ? "sube" : "");
+    html += filaHtml("Importe recomendado", imp.importe ? imp.importe + " €" : "no compra", imp.importe ? "sube" : "");
     for (const d of imp.detalles || []) html += filaHtml("<span class=\"sec\">" + esc(d[0]) + "</span>", "<span class=\"sec\">" + esc(d[1]) + "</span>");
   }
   html += filaHtml("Zona · rechazo · confirmación", (s.zona ? esc(s.zona.nombre) : "—") + " · " + (s.rechazo ? "sí" : "no") + " · " + (s.confirmacion ? "sí" : "no"));
@@ -2801,7 +2847,8 @@ function guardarCompra(ev) {
     total: total,
     comision: comision,
     nota: $("k-nota").value.trim(),
-    zona: $("k-zona").value
+    zona: $("k-zona").value,
+    reserva: !!($("k-reserva") && $("k-reserva").checked)
   });
   if ($("k-zona").value) marcarComprada($("k-zona").value);
   if (guardar()) {
@@ -2810,6 +2857,7 @@ function guardarCompra(ev) {
     $("k-total").value = "";
     $("k-btc").value = "";
     $("k-nota").value = "";
+    if ($("k-reserva")) $("k-reserva").checked = false;
     refrescarTodo();
   }
 }
@@ -2832,7 +2880,7 @@ function pintarCompras() {
   el.innerHTML = ordenadas.map((c) =>
     "<div class=\"registro\">" +
       "<div class=\"titulo\"><span>" + fechaBonita(c.fecha) + " · " + fmtEur(Number(c.precio)) + "</span><span>" + fmtEur(Number(c.total), 2) + "</span></div>" +
-      "<div class=\"detalle\">" + (c.zona && datos.niveles.find((n) => n.id === c.zona) ? esc(datos.niveles.find((n) => n.id === c.zona).nombre) + " · " : "") + fmtBtc(Number(c.btc)) + " BTC · comisión " + fmtEur(Number(c.comision) || 0, 2) + (c.nota ? " · " + esc(c.nota) : "") + "</div>" +
+      "<div class=\"detalle\">" + (c.zona && datos.niveles.find((n) => n.id === c.zona) ? esc(datos.niveles.find((n) => n.id === c.zona).nombre) + " · " : "") + fmtBtc(Number(c.btc)) + " BTC · comisión " + fmtEur(Number(c.comision) || 0, 2) + (c.reserva ? " · con la reserva" : "") + (c.nota ? " · " + esc(c.nota) : "") + "</div>" +
       "<div class=\"acciones\"><button type=\"button\" class=\"peligro\" data-borrar-compra=\"" + esc(c.id) + "\">Borrar</button></div>" +
     "</div>"
   ).join("");
