@@ -1,5 +1,5 @@
 // Vigilancia BTC · se ejecuta en GitHub Actions cada 30 minutos.
-// Usa las mismas reglas que el widget de Scriptable (modelo v2) con las velas de Kraken BTCEUR,
+// Usa las reglas del modelo v2 con las velas de Kraken BTCEUR,
 // manda avisos al móvil con ntfy y guarda un registro diario con el resultado a 30 y 90 días.
 // Es una ayuda: la decisión de compra la toma el usuario con la app.
 
@@ -146,7 +146,7 @@ async function miedoActual() {
   }
 }
 
-// ---------- indicadores (iguales que el widget) ----------
+// ---------- indicadores ----------
 function rsi(c, n = 14) {
   if (c.length < n + 1) return NaN;
   let g = 0;
@@ -351,7 +351,7 @@ function evaluar(ind) {
   const compra = senal && !comprada && !cautela;
   return {
     zona, rota, comprada, margen, pos, banda, mechaOk, rechazo, confirmacion, cerca200, capitulacion, bajista, mult,
-    senal, cautela, compra, fuerte: compra && mult >= 2, importeWidget: compra ? (mult >= 2 ? 40 : 20) : 0
+    senal, cautela, compra, fuerte: compra && mult >= 2
   };
 }
 
@@ -397,7 +397,7 @@ function resumen(ind, s) {
 }
 
 // ---------- registro ----------
-const CABECERA = "fecha,cierre,minimo,zona,resultado,importe_widget,importe_regla,rsi,vol_rel,cerca200,capitulacion,bajista,cierre_30d,rent_30d,cierre_90d,rent_90d,adx,vixfix,wt1,mayer";
+const CABECERA = "fecha,cierre,minimo,zona,resultado,importe_antiguo,importe,rsi,vol_rel,cerca200,capitulacion,bajista,cierre_30d,rent_30d,cierre_90d,rent_90d,adx,vixfix,wt1,mayer";
 
 function leerRegistro() {
   if (!fs.existsSync(F_REGISTRO)) return [];
@@ -506,7 +506,7 @@ async function main() {
       await avisar("cierre-" + dia(x.t), "Cierre " + fecha + ": sin compra", "La señal provisional " + motivo + ". Cierre " + eur(x.c) + ".", 3, ["information_source"]);
     }
 
-    const fila = [dia(x.t), Math.round(x.c), Math.round(x.l), s.zona ? s.zona.id : "", textoResultado(s), s.importeWidget, regla,
+    const fila = [dia(x.t), Math.round(x.c), Math.round(x.l), s.zona ? s.zona.id : "", textoResultado(s), "", regla,
       ind.rsi.toFixed(1), ind.volRel.toFixed(2), s.cerca200 ? 1 : 0, s.capitulacion ? 1 : 0, s.bajista ? 1 : 0, "", "", "", "", isFinite(ind.adx) ? ind.adx.toFixed(1) : "",
       ind.vix && isFinite(ind.vix.valor) ? (ind.vix.alerta ? 1 : 0) : "", isFinite(ind.wt) ? ind.wt.toFixed(1) : "",
       isFinite(ind.sma200) ? (ind.x.c / ind.sma200).toFixed(3) : ""];

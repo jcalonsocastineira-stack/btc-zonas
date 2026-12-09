@@ -152,6 +152,12 @@ function normalizar(d) {
       const z = m ? d.niveles.find((n) => String(n.nombre).toUpperCase() === m[1].toUpperCase()) : null;
       c.zona = z ? z.id : "";
     }
+    // El widget de Scriptable se retiró: las notas que lo nombraban pasan a hablar de la app.
+    for (const n of d.niveles) {
+      if (typeof n.nota === "string" && /widget/i.test(n.nota)) {
+        n.nota = n.nota.replace(/El widget se pausa/gi, "Las compras se pausan").replace(/\s*\(?(en el|del) widget\)?/gi, "").replace(/widget/gi, "app");
+      }
+    }
   }
   return {
     niveles: Array.isArray(d && d.niveles) ? d.niveles : [],
@@ -527,10 +533,10 @@ function revisarAvisos() {
       texto = "Compras en pausa desde el " + fechaBonita(pausaVig.fecha) + " (cierre " + miles(pausaVig.cierre) + " €). Revisa y reanuda en Bitácora → Sistema.";
       clase = "malo";
     } else if (bajoPausa) {
-      texto = "Por debajo del nivel de pausa (" + miles(bajoPausa.min) + " €). Si la vela cierra así, el widget se pausa.";
+      texto = "Por debajo del nivel de pausa (" + miles(bajoPausa.min) + " €). Si la vela cierra así, las compras quedan en pausa.";
       clase = "malo";
     } else if (zonaDentro) {
-      texto = "Precio dentro de " + zonaDentro.nombre + " (" + rangoTexto(zonaDentro) + " €). Espera al cierre de la vela y mira el widget.";
+      texto = "Precio dentro de " + zonaDentro.nombre + " (" + rangoTexto(zonaDentro) + " €). Espera al cierre de la vela (1:00) y al aviso.";
       clase = "info";
     } else if (cercaPausa) {
       texto = "A " + fmtPct((p / cercaPausa.min - 1) * 100) + " del nivel de pausa (" + miles(cercaPausa.min) + " €).";
@@ -1217,7 +1223,7 @@ function alternarLiquidaciones() {
   if (mostrarLiq && liq.niveles.length === 0) calcularLiquidaciones();
 }
 
-/* ---------- Fibonacci de 6 meses (igual que el widget: solo información) ---------- */
+/* ---------- Fibonacci (solo información) ---------- */
 
 const FIB_R = [0.236, 0.382, 0.5, 0.618, 0.786];
 const CLAVE_FIB = "btczonas.fib";
@@ -1257,7 +1263,7 @@ function fibCiclo() {
   };
 }
 
-// Rebotes de los últimos 6 meses (método del widget): solo como mapa de resistencias.
+// Últimos 6 meses: solo como mapa de resistencias o soportes.
 function fibonacci() {
   const ahora = Date.now() / 1000;
   const cerradas = ana.d.filter((x) => x.time + 86400 <= ahora).slice(-182);
@@ -1641,7 +1647,7 @@ function tramoMayer(mayer, bajo200w) {
   return { nombre: "caro", normal: 0, fuerte: 20, profundo: false };
 }
 
-// Réplica de evaluate2 y verdict2 del widget de Scriptable (modelo v2).
+// Lógica de señal (modelo v2).
 function evaluarSenal(ind) {
   const v = ind.hoy;
   const margen = 0.5 * ind.atr;
@@ -1703,7 +1709,6 @@ function evaluarSenal(ind) {
     pausada: pausada,
     compra: compra,
     fuerte: compra && mult >= 2,
-    importeWidget: compra ? (mult >= 2 ? 40 : 20) : 0,
     pausa: pausa
   };
 }
@@ -1869,7 +1874,7 @@ function pintarCerrada() {
   html += filaHtml("Cierre · mínimo", miles(v.close) + " · " + miles(v.low) + " €");
   html += filaHtml("Rechazo · confirmación", (r.s.rechazo ? "sí" : "no") + " (cierre al " + Math.round(r.s.posCierre * 100) + " %) · " + (r.s.confirmacion ? "sí" : "no") + " (RSI " + r.ind.rsiD.toLocaleString("es-ES", { maximumFractionDigits: 1 }) + ")");
   html += filaHtml("Fuerza", "200 semanas " + marca(r.s.cerca200) + " · capitulación " + marca(r.s.capitulacion) + " (volumen " + r.ind.volRel.toLocaleString("es-ES", { maximumFractionDigits: 2 }) + "×)");
-  html += "<div class=\"vacio\">Confírmalo siempre en el widget (tócalo para actualizarlo).</div>";
+  html += "<div class=\"vacio\">La decisión es la vela cerrada de la 1:00: te llega el aviso por ntfy.</div>";
   el.innerHTML = html;
 }
 
@@ -1916,7 +1921,7 @@ function pintarAnalisis() {
       clase = "sube";
     }
     html += filaHtml("<b>Resultado</b>", "<b>" + resultado + "</b>", clase);
-    if (s.pausa) html += filaHtml("Pausa", "Cerraría por debajo de " + miles(s.pausa.min) + " €: el widget se pausaría", "baja");
+    if (s.pausa) html += filaHtml("Pausa", "Cerraría por debajo de " + miles(s.pausa.min) + " €: las compras quedarían en pausa", "baja");
     for (const r of infoRearme()) {
       html += filaHtml("Rearme " + esc(r.zona.nombre), "si cierra bajo " + miles(r.umbral) + " € y sobre " + miles(r.suelo) + " € (compra a " + miles(Number(r.compra.precio)) + " €)");
     }
@@ -1924,10 +1929,8 @@ function pintarAnalisis() {
     elSenal.innerHTML = html;
 
     const imp = importeRecomendado(ind, s);
-    const widget = s.importeWidget;
     $("a-importe").innerHTML =
       filaHtml("Importe recomendado <span class=\"sec\">tabla escalonada · máx. 50 €</span>", imp.importe ? "<b>" + imp.importe + " €</b>" : "—", imp.importe ? "sube" : "") +
-      filaHtml("<span class=\"sec\">Antigua regla del widget</span>", "<span class=\"sec\">" + (widget ? widget + " €" : "—") + "</span>") +
       (imp.detalles
         ? imp.detalles.map((d) => filaHtml("<span class=\"sec\">" + esc(d[0]) + "</span>", "<span class=\"sec\">" + esc(d[1]) + "</span>")).join("")
         : "<div class=\"vacio\">" + esc(imp.texto) + "</div>");
@@ -2303,7 +2306,7 @@ function pintarSimulacion() {
   el.innerHTML = html;
 }
 
-/* ---------- zonas de las compras y rearme (igual que el widget) ---------- */
+/* ---------- zonas de las compras y rearme ---------- */
 
 const REARME = 0.05;
 const MARGEN_REARME = 0.015;
@@ -2353,7 +2356,7 @@ function infoRearme() {
     .filter(Boolean);
 }
 
-// Como el widget: una zona comprada vuelve a estar disponible si una vela cierra un 5 % por debajo
+// Una zona comprada vuelve a estar disponible si una vela cierra un 5 % por debajo
 // de lo que pagaste y sigue dentro de la zona. Solo se revisan las velas cerradas desde la última revisión.
 function revisarRearme() {
   const ahora = Date.now() / 1000;
