@@ -1,5 +1,5 @@
 {
- "ultimoCierre": 1796688000,
+ "ultimoCierre": 1796774400,
  "avisos": {
   "prov-2026-11-21": 1795259920,
   "precierre-2026-11-21": 1795300672,
@@ -16,7 +16,8 @@
   "cierre-2026-12-06": 1796601673,
   "reanudada-1796602220": 1796602220,
   "evento-2026-12-09-Decisión de tipos de la Fed": 1796756466,
-  "evento-2026-12-10-IPC de EE. UU.": 1796846464
+  "evento-2026-12-10-IPC de EE. UU.": 1796846464,
+  "profunda-2026-12-09": 1796860800
  },
  "rotas": {
   "Z7": "2026-12-04"
@@ -91,8 +92,9 @@
  },
  "stSemanal": {
   "dir": -1,
-  "valor": 71958,
-  "semana": "2026-11-26"
+  "valor": 66928,
+  "semana": "2026-12-03"
  },
- "reanudada": 1796602220
+ "reanudada": 1796602220,
+ "profunda": "2026-12-09"
 }
