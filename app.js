@@ -523,7 +523,11 @@ function revisarAvisos() {
   if (isFinite(p)) {
     const zonas = datos.niveles.filter((n) => n.tipo === "zona" && n.estado === "activa" && isFinite(n.min));
     const pausas = datos.niveles.filter((n) => n.tipo === "pausa" && n.estado !== "rota" && isFinite(n.min));
-    const bajoPausa = pausas.find((n) => p < n.min);
+    // Solo avisa si el cierre de ayer estaba por encima: la pausa salta al cruzar el nivel, no estando ya debajo.
+    const ahoraS = Date.now() / 1000;
+    const cerradas = (ana.d || []).filter((x) => x.time + 86400 <= ahoraS);
+    const cierreAyer = cerradas.length ? cerradas[cerradas.length - 1].close : NaN;
+    const bajoPausa = pausas.find((n) => p < n.min && isFinite(cierreAyer) && cierreAyer >= n.min);
     const zonaDentro = zonas.find((z) => p >= z.min && p <= techo(z));
     const cercaPausa = pausas.find((n) => p >= n.min && p <= n.min * 1.02);
     const zonaCerca = zonas.find((z) => p > techo(z) && p <= techo(z) * 1.01);
