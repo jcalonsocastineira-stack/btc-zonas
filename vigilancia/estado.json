@@ -25,7 +25,7 @@
  "pausa": null,
  "rearmadas": {},
  "sincronizado": {
-  "ts": 1796604433647,
+  "ts": 1796927124148,
   "zonas": [
    {
     "id": "Z2",
@@ -80,6 +80,12 @@
      "desde": "2026-12-07",
      "umbral": 40755
     }
+   },
+   {
+    "id": "Z9",
+    "min": 32200,
+    "max": 35500,
+    "estado": "activa"
    }
   ],
   "eventos": [],
