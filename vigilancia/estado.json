@@ -25,7 +25,7 @@
  "pausa": null,
  "rearmadas": {},
  "sincronizado": {
-  "ts": 1796927124148,
+  "ts": 1796927413828,
   "zonas": [
    {
     "id": "Z2",
@@ -83,7 +83,7 @@
    },
    {
     "id": "Z9",
-    "min": 32200,
+    "min": 32000,
     "max": 35500,
     "estado": "activa"
    }
