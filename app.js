@@ -615,8 +615,11 @@ function crearGrafico() {
   if (window.ResizeObserver) {
     new ResizeObserver(() => {
       if (el.clientWidth > 0 && el.clientHeight > 0) chart.applyOptions({ width: el.clientWidth, height: el.clientHeight });
+      pedirVP();
     }).observe(el);
   }
+  chart.timeScale().subscribeVisibleLogicalRangeChange(pedirVP);
+  chart.subscribeCrosshairMove(pedirVP);
   return true;
 }
 
@@ -768,6 +771,7 @@ function construirSeries() {
     chart.timeScale().setVisibleLogicalRange({ from: Math.max(0, velas.length - barras), to: velas.length + 3 });
     ajustarVista = false;
   }
+  pedirVP();
 }
 
 function centrarGrafico() {
@@ -775,6 +779,123 @@ function centrarGrafico() {
   const barras = intervalo === 1440 ? 90 : 60;
   chart.priceScale("right").applyOptions({ autoScale: true });
   chart.timeScale().setVisibleLogicalRange({ from: Math.max(0, velas.length - barras), to: velas.length + 3 });
+  pedirVP();
+}
+
+/* ---------- perfil de volumen del rango visible (como el SVP / VPVR de TradingView) ---------- */
+
+const CLAVE_VP = "btczonas.vp";
+let mostrarVP = true;
+try { mostrarVP = localStorage.getItem(CLAVE_VP) !== "no"; } catch (e) { mostrarVP = true; }
+let vpPendiente = false;
+
+function canvasVP() {
+  let c = $("vp-canvas");
+  if (!c) {
+    c = document.createElement("canvas");
+    c.id = "vp-canvas";
+    c.setAttribute("aria-hidden", "true");
+    $("grafico").parentNode.appendChild(c);
+  }
+  return c;
+}
+
+function pedirVP() {
+  if (vpPendiente) return;
+  vpPendiente = true;
+  requestAnimationFrame(() => {
+    vpPendiente = false;
+    dibujarVP();
+  });
+}
+
+// Reparte el volumen de cada vela visible entre los precios de su rango (mínimo–máximo).
+function calcularVP(desde, hasta, bins) {
+  const v = velas.slice(Math.max(0, Math.floor(desde)), Math.min(velas.length, Math.ceil(hasta) + 1));
+  if (v.length < 5) return null;
+  let lo = Infinity, hi = -Infinity;
+  for (const x of v) { if (x.low < lo) lo = x.low; if (x.high > hi) hi = x.high; }
+  if (!(hi > lo)) return null;
+  const paso = (hi - lo) / bins;
+  const vol = new Array(bins).fill(0);
+  for (const x of v) {
+    const r = Math.max(x.high - x.low, paso * 0.01);
+    const a = Math.max(0, Math.floor((x.low - lo) / paso));
+    const b = Math.min(bins - 1, Math.floor((x.high - lo) / paso));
+    for (let i = a; i <= b; i++) {
+      const bajo = lo + i * paso, alto = bajo + paso;
+      const solape = Math.min(alto, x.high) - Math.max(bajo, x.low);
+      vol[i] += (x.vol || 0) * (solape > 0 ? solape / r : 1 / (b - a + 1));
+    }
+  }
+  let poc = 0;
+  for (let i = 1; i < bins; i++) if (vol[i] > vol[poc]) poc = i;
+  const total = vol.reduce((s, x) => s + x, 0);
+  let enVA = vol[poc], arriba = poc, abajo = poc;
+  while (enVA < total * 0.7 && (arriba < bins - 1 || abajo > 0)) {
+    const va = arriba < bins - 1 ? vol[arriba + 1] : -1;
+    const vb = abajo > 0 ? vol[abajo - 1] : -1;
+    if (va >= vb) { arriba += 1; enVA += va; } else { abajo -= 1; enVA += vb; }
+  }
+  return { lo, paso, vol, poc, vah: lo + (arriba + 1) * paso, val: lo + abajo * paso, max: vol[poc] };
+}
+
+function dibujarVP() {
+  const c = canvasVP();
+  const el = $("grafico");
+  const ancho = el.clientWidth, alto = el.clientHeight;
+  const dpr = window.devicePixelRatio || 1;
+  c.width = Math.round(ancho * dpr);
+  c.height = Math.round(alto * dpr);
+  c.style.width = ancho + "px";
+  c.style.height = alto + "px";
+  const ctx = c.getContext("2d");
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.clearRect(0, 0, ancho, alto);
+  const boton = $("b-vp");
+  if (boton) boton.setAttribute("aria-pressed", mostrarVP ? "true" : "false");
+  if (!mostrarVP || !chart || !serieVelas || velas.length === 0) return;
+  const rango = chart.timeScale().getVisibleLogicalRange();
+  if (!rango) return;
+  const vp = calcularVP(rango.from, rango.to, 48);
+  if (!vp) return;
+  let ejeY = 0;
+  try { ejeY = chart.priceScale("right").width(); } catch (e) { ejeY = 0; }
+  const anchoMax = (ancho - ejeY) * 0.32;
+  for (let i = 0; i < vp.vol.length; i++) {
+    const pBajo = vp.lo + i * vp.paso, pAlto = pBajo + vp.paso;
+    const y1 = serieVelas.priceToCoordinate(pAlto), y2 = serieVelas.priceToCoordinate(pBajo);
+    if (y1 === null || y2 === null) continue;
+    const w = (vp.vol[i] / vp.max) * anchoMax;
+    const dentro = pBajo >= vp.val - 1e-6 && pAlto <= vp.vah + 1e-6;
+    ctx.fillStyle = i === vp.poc ? "rgba(226,75,74,0.55)" : dentro ? "rgba(55,138,221,0.30)" : "rgba(138,143,154,0.18)";
+    ctx.fillRect(0, Math.min(y1, y2) + 0.5, w, Math.max(1, Math.abs(y2 - y1) - 1));
+  }
+  const linea = (precio, color, texto) => {
+    const y = serieVelas.priceToCoordinate(precio);
+    if (y === null) return;
+    ctx.strokeStyle = color;
+    ctx.lineWidth = 1;
+    ctx.setLineDash(color.indexOf("226") >= 0 ? [] : [4, 4]);
+    ctx.beginPath();
+    ctx.moveTo(0, y);
+    ctx.lineTo(ancho - ejeY, y);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.fillStyle = color;
+    ctx.font = "10px -apple-system, system-ui, sans-serif";
+    ctx.fillText(texto, 4, y - 3);
+  };
+  const poc = vp.lo + (vp.poc + 0.5) * vp.paso;
+  linea(poc, "rgba(226,75,74,0.9)", "POC " + miles(poc));
+  linea(vp.vah, "rgba(55,138,221,0.8)", "VAH " + miles(vp.vah));
+  linea(vp.val, "rgba(55,138,221,0.8)", "VAL " + miles(vp.val));
+}
+
+function alternarVP() {
+  mostrarVP = !mostrarVP;
+  try { localStorage.setItem(CLAVE_VP, mostrarVP ? "si" : "no"); } catch (e) { /* sin almacenamiento */ }
+  dibujarVP();
 }
 
 /* ---------- indicadores en el gráfico: medias y RSI ---------- */
@@ -3100,6 +3221,7 @@ function iniciar() {
   $("b-liq").addEventListener("click", alternarLiquidaciones);
   $("b-fib").addEventListener("click", alternarFib);
   $("b-ind").addEventListener("click", alternarInd);
+  $("b-vp").addEventListener("click", alternarVP);
 
   ["c-importe", "c-comision", "c-entrada", "c-inval", "c-objetivo"].forEach((id) => $(id).addEventListener("input", calcular));
   document.querySelectorAll("[data-importe]").forEach((b) => b.addEventListener("click", () => {

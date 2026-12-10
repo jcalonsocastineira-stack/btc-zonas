@@ -529,3 +529,11 @@ button.peligro {
 .lista-simple .item > span:last-child {
   text-align: right;
 }
+
+#vp-canvas {
+  position: absolute;
+  top: 0;
+  left: 0;
+  pointer-events: none;
+  z-index: 2;
+}
