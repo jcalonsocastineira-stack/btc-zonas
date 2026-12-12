@@ -2,6 +2,10 @@ name: Prueba de trading
 
 on:
   workflow_dispatch:
+    inputs:
+      script:
+        description: "Script de herramientas/ a ejecutar"
+        default: "prueba_trading.py"
 
 jobs:
   probar:
@@ -13,4 +17,4 @@ jobs:
         with:
           python-version: "3.12"
       - run: pip install pandas numpy
-      - run: python herramientas/prueba_trading.py
+      - run: python herramientas/${{ inputs.script || 'prueba_trading.py' }}
