@@ -5,6 +5,7 @@
 
 import { crearBot, zonasBot, pasoBot } from "./bot.mjs";
 import { crearTrading, pasoTrading } from "./bot-trading.mjs";
+import { crearRenta, pasoRenta } from "./bot-renta.mjs";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -16,6 +17,7 @@ const F_REGISTRO = path.join(DIR, "registro.csv");
 const F_BOT = path.join(DIR, "bot.json");
 const F_TRADING = path.join(DIR, "bot-trading.json");
 const F_CORTO = path.join(DIR, "bot-corto.json");
+const F_RENTA = path.join(DIR, "bot-renta.json");
 const DIA = 86400;
 const SEMANA = 604800;
 
@@ -139,6 +141,20 @@ async function velasKraken(intervalo) {
   if (j.error && j.error.length) throw new Error("Kraken: " + j.error.join(", "));
   const clave = Object.keys(j.result).find((k) => k !== "last");
   return j.result[clave].map((x) => ({ t: +x[0], o: +x[1], h: +x[2], l: +x[3], c: +x[4], v: +x[6] }));
+}
+
+// Financiación del perpetuo PF_XBTUSD de Kraken (último año, por horas) sumada por día UTC
+async function financiacionKraken() {
+  const r = await fetch("https://futures.kraken.com/derivatives/api/v4/historicalfundingrates?symbol=PF_XBTUSD");
+  const j = await r.json();
+  const m = new Map();
+  for (const x of j.rates || []) {
+    const f = String(x.timestamp).slice(0, 10);
+    m.set(f, (m.get(f) || 0) + Number(x.relativeFundingRate));
+  }
+  // el día de hoy está incompleto: no se usa
+  m.delete(new Date(AHORA * 1000).toISOString().slice(0, 10));
+  return m;
 }
 
 async function miedoActual() {
@@ -460,7 +476,7 @@ async function main() {
   if (estado.reanudada && !estado.avisos["reanudada-" + estado.reanudada]) {
     await avisar("reanudada-" + estado.reanudada, "Compras reanudadas", "Has reanudado el sistema desde la app. Vuelven a valer las señales.", 3, ["arrow_forward"]);
   }
-  const [dias, semanas, miedo, velas4h, velas1h] = await Promise.all([velasKraken(1440), velasKraken(10080), miedoActual(), velasKraken(240).catch(() => null), velasKraken(60).catch(() => null)]);
+  const [dias, semanas, miedo, velas4h, velas1h, financiacion] = await Promise.all([velasKraken(1440), velasKraken(10080), miedoActual(), velasKraken(240).catch(() => null), velasKraken(60).catch(() => null), financiacionKraken().catch(() => null)]);
   let iCerrada = dias.length - 1;
   while (iCerrada >= 0 && dias[iCerrada].t + DIA > AHORA) iCerrada--;
   const viva = dias[dias.length - 1];
@@ -648,6 +664,21 @@ async function main() {
     const antes = JSON.stringify(tr);
     for (const a of pasoTrading(tr, velasT, AHORA)) await avisoTrading(a, tipo);
     if (JSON.stringify(tr) !== antes || !fs.existsSync(archivo)) fs.writeFileSync(archivo, JSON.stringify(tr) + "\n");
+  }
+
+  // 3 c) bot de renta simulado (70 % carry con la financiación de Kraken + 30 % tendencia), una vez al día
+  if (financiacion && financiacion.size) {
+    let rb = fs.existsSync(F_RENTA) ? JSON.parse(fs.readFileSync(F_RENTA, "utf8")) : null;
+    if (!rb) rb = crearRenta(dia(dias[iCerrada].t + DIA));
+    const antes = JSON.stringify(rb);
+    for (const a of pasoRenta(rb, dias, AHORA, financiacion)) {
+      if (a.tipo === "mes" && a.h) {
+        const nombre = new Date(a.mes + "-15T00:00:00Z").toLocaleDateString("es-ES", { month: "long", year: "numeric", timeZone: "UTC" });
+        await avisar("renta-mes-" + a.mes, "💶 Bot de renta simulado · cierre de " + nombre,
+          "Vale " + nf2.format(a.h.v) + " € de 100 € iniciales (" + (a.h.v >= 100 ? "+" : "") + nf1.format(a.h.v - 100) + " %). Carry " + nf2.format(a.h.k) + " € · tendencia " + nf2.format(a.h.t) + " €. Se reequilibra a 70/30.", 3, ["euro"]);
+      }
+    }
+    if (JSON.stringify(rb) !== antes || !fs.existsSync(F_RENTA)) fs.writeFileSync(F_RENTA, JSON.stringify(rb) + "\n");
   }
 
   // 4) datos macro en las próximas 24 h

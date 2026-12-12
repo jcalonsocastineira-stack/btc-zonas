@@ -2641,6 +2641,7 @@ let botDatos = null;
 let botError = "";
 let tradingDatos = null;
 let cortoDatos = null;
+let rentaDatos = null;
 async function leerBot() {
   try {
     const r = await fetch("vigilancia/bot.json?t=" + Date.now(), { cache: "no-store" });
@@ -2661,6 +2662,12 @@ async function leerBot() {
     cortoDatos = r.ok ? await r.json() : null;
   } catch (e) {
     cortoDatos = null;
+  }
+  try {
+    const r = await fetch("vigilancia/bot-renta.json?t=" + Date.now(), { cache: "no-store" });
+    rentaDatos = r.ok ? await r.json() : null;
+  } catch (e) {
+    rentaDatos = null;
   }
   pintarBot();
 }
@@ -2687,7 +2694,18 @@ function pintarBot() {
     return out;
   };
   const htmlT = seccion(tradingDatos, "📈 Bot de trading (4 h)", "Arranca con el próximo cierre de vela de 4 horas.") +
-    seccion(cortoDatos, "⚡ Bot corto (1 h) · prueba de una semana", "Arranca con el próximo cierre de vela de 1 hora.");
+    seccion(cortoDatos, "⚡ Bot corto (1 h) · prueba de una semana", "Arranca con el próximo cierre de vela de 1 hora.") + seccionRenta();
+  function seccionRenta() {
+    const rb = rentaDatos;
+    let out = "<div class=\"item\"><span><b>💶 Bot de renta (100 € reinvirtiendo)</b></span><span></span></div>";
+    if (!rb || !rb.historial || !rb.historial.length) return out + "<div class=\"vacio\">Arranca con el próximo cierre diario (1:00).</div>";
+    const h = rb.historial[rb.historial.length - 1];
+    const rR = h.v - 100;
+    out += fila("Valor <span class=\"sec\">desde el " + fechaBonita(rb.inicio) + "</span>", fmtEur(h.v, 2) + " · " + pct(rR), cls(rR)) +
+      fila("Carry (70 %) <span class=\"sec\">financiación cobrada " + fmtEur(rb.cobrado, 2) + "</span>", fmtEur(h.k, 2)) +
+      fila("Tendencia (30 %)", fmtEur(h.t, 2) + " · " + Math.round(h.e * 100) + " % en BTC");
+    return out;
+  }
   if (!b || !b.historial || !b.historial.length) {
     el.innerHTML = "<div class=\"item\"><span><b>🤖 Bot del plan</b></span><span></span></div><div class=\"vacio\">" + (botError || "Arranca con el próximo cierre diario (1:00). El primer resultado aparecerá aquí mañana.") + "</div>" + htmlT;
     return;
