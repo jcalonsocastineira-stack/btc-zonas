@@ -2640,6 +2640,7 @@ function programarEnvio() {
 let botDatos = null;
 let botError = "";
 let tradingDatos = null;
+let cortoDatos = null;
 async function leerBot() {
   try {
     const r = await fetch("vigilancia/bot.json?t=" + Date.now(), { cache: "no-store" });
@@ -2655,6 +2656,12 @@ async function leerBot() {
   } catch (e) {
     tradingDatos = null;
   }
+  try {
+    const r = await fetch("vigilancia/bot-corto.json?t=" + Date.now(), { cache: "no-store" });
+    cortoDatos = r.ok ? await r.json() : null;
+  } catch (e) {
+    cortoDatos = null;
+  }
   pintarBot();
 }
 
@@ -2665,21 +2672,22 @@ function pintarBot() {
   const fila = (izq, der, clase) => "<div class=\"item\"><span>" + izq + "</span><span" + (clase ? " class=\"" + clase + "\"" : "") + ">" + der + "</span></div>";
   const pct = (n) => isFinite(n) ? (n >= 0 ? "+" : "") + n.toLocaleString("es-ES", { maximumFractionDigits: 1 }) + " %" : "—";
   const cls = (n) => isFinite(n) ? (n >= 0 ? "sube" : "baja") : "";
-  const t = tradingDatos;
-  let htmlT = "<div class=\"item\"><span><b>📈 Bot de trading (4 h)</b></span><span></span></div>";
-  if (!t || !t.historial || !t.historial.length) {
-    htmlT += "<div class=\"vacio\">Arranca con el próximo cierre de vela de 4 horas.</div>";
-  } else {
+  const seccion = (t, titulo, vacio) => {
+    let out = "<div class=\"item\"><span><b>" + titulo + "</b></span><span></span></div>";
+    if (!t || !t.historial || !t.historial.length) return out + "<div class=\"vacio\">" + vacio + "</div>";
     const pr = isFinite(mercado.eur) ? mercado.eur : t.historial[t.historial.length - 1].c;
     const vT = t.eur + t.btc * pr;
     const rT = (vT / t.aportado - 1) * 100;
     const ventas = (t.ops || []).filter((o) => o.tipo === "venta" && o.resultado !== null);
     const ganadas = ventas.filter((o) => o.resultado > 0).length;
-    htmlT += fila("Valor ahora <span class=\"sec\">" + fmtEur(t.aportado, 0) + " aportados</span>", fmtEur(vT, 2) + " · " + pct(rT), cls(rT)) +
+    out += fila("Valor ahora <span class=\"sec\">" + fmtEur(t.aportado, 0) + " aportados</span>", fmtEur(vT, 2) + " · " + pct(rT), cls(rT)) +
       fila("Posición", t.dentro ? "dentro (en BTC)" : "fuera (en euros)") +
       fila("Operaciones cerradas", ventas.length ? ventas.length + " · " + ganadas + " con ganancia" : "ninguna todavía");
-    htmlT += (t.ops || []).slice(-3).reverse().map((o) => fila((o.tipo === "compra" ? "🟢 Entra" : "🔴 Sale") + " <span class=\"sec\">" + fechaBonita(o.fecha) + (o.resultado !== null && o.resultado !== undefined ? " · " + pct(o.resultado) : "") + "</span>", fmtEur(o.precio, 0))).join("");
-  }
+    out += (t.ops || []).slice(-3).reverse().map((o) => fila((o.tipo === "compra" ? "🟢 Entra" : "🔴 Sale") + " <span class=\"sec\">" + fechaBonita(o.fecha) + (o.resultado !== null && o.resultado !== undefined ? " · " + pct(o.resultado) : "") + "</span>", fmtEur(o.precio, 0))).join("");
+    return out;
+  };
+  const htmlT = seccion(tradingDatos, "📈 Bot de trading (4 h)", "Arranca con el próximo cierre de vela de 4 horas.") +
+    seccion(cortoDatos, "⚡ Bot corto (1 h) · prueba de una semana", "Arranca con el próximo cierre de vela de 1 hora.");
   if (!b || !b.historial || !b.historial.length) {
     el.innerHTML = "<div class=\"item\"><span><b>🤖 Bot del plan</b></span><span></span></div><div class=\"vacio\">" + (botError || "Arranca con el próximo cierre diario (1:00). El primer resultado aparecerá aquí mañana.") + "</div>" + htmlT;
     return;

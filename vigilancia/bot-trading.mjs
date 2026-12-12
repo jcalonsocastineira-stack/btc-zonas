@@ -13,8 +13,15 @@ const r2 = (n) => Math.round(n * 100) / 100;
 const r8 = (n) => Math.round(n * 1e8) / 1e8;
 const dia = (t) => new Date(t * 1000).toISOString().slice(0, 10);
 
-export function crearTrading(desdeT) {
-  return { nota: "Bot de trading simulado: dinero ficticio.", regla: "Supertrend (10,3) verde y cierre sobre la EMA 200 en velas de 4 h",
+// Variante corta (12 dic 2026, a petición del usuario, prueba de una semana): velas de 1 h, DENTRO cuando la
+// EMA 20 está por encima de la EMA 50. Fue la «menos mala» en 1 h, pero perdió frente a mantener en todos los periodos.
+export const REGLAS = {
+  "4h": { vela: 14400, texto: "Supertrend (10,3) verde y cierre sobre la EMA 200 en velas de 4 h" },
+  "1h": { vela: 3600, texto: "EMA 20 por encima de la EMA 50 en velas de 1 h" }
+};
+
+export function crearTrading(desdeT, tipo = "4h") {
+  return { nota: "Bot de trading simulado: dinero ficticio.", tipo, vela: REGLAS[tipo].vela, regla: REGLAS[tipo].texto,
     inicioT: desdeT, inicio: dia(desdeT), ultimoT: null, eur: 0, btc: 0, aportado: 0, meses: [], dentro: false, ops: [], historial: [] };
 }
 
@@ -41,23 +48,26 @@ function supertrend(h, l, c, n, m) {
 
 // velas: 4 h de Kraken (las 720 últimas). ahora: segundos. Devuelve avisos.
 export function pasoTrading(bot, velas, ahora) {
-  const cerradas = velas.filter((v) => v.t + TRADING.vela <= ahora);
-  if (cerradas.length < 250) return [];
+  const vela = bot.vela || TRADING.vela;
+  const corto = bot.tipo === "1h";
+  const cerradas = velas.filter((v) => v.t + vela <= ahora);
+  if (cerradas.length < (corto ? 100 : 250)) return [];
   const c = cerradas.map((v) => v.c);
-  const dir = supertrend(cerradas.map((v) => v.h), cerradas.map((v) => v.l), c, TRADING.st[0], TRADING.st[1]);
-  const ema = emaSerie(c, TRADING.ema);
+  const dir = corto ? null : supertrend(cerradas.map((v) => v.h), cerradas.map((v) => v.l), c, TRADING.st[0], TRADING.st[1]);
+  const ema = corto ? null : emaSerie(c, TRADING.ema);
+  const e20 = corto ? emaSerie(c, 20) : null, e50 = corto ? emaSerie(c, 50) : null;
   const avisos = [];
   for (let i = 0; i < cerradas.length; i++) {
     const v = cerradas[i];
     if (v.t < bot.inicioT || (bot.ultimoT !== null && v.t <= bot.ultimoT)) continue;
-    const fin = v.t + TRADING.vela;
+    const fin = v.t + vela;
     const mes = dia(fin - 1).slice(0, 7);
     if (!bot.meses.includes(mes)) {
       if (bot.meses.length) avisos.push({ tipo: "mes", mes: bot.meses[bot.meses.length - 1], h: bot.historial[bot.historial.length - 1] });
       else { bot.eur += TRADING.credito; bot.aportado += TRADING.credito; }
       bot.meses.push(mes); bot.eur += TRADING.aporte; bot.aportado += TRADING.aporte;
     }
-    const quiere = dir[i] === 1 && v.c > ema[i];
+    const quiere = corto ? e20[i] > e50[i] : dir[i] === 1 && v.c > ema[i];
     const P = v.c;
     if (quiere && bot.eur >= 0.5) {
       const euros = bot.eur; const q = euros * (1 - TRADING.coste) / P;
