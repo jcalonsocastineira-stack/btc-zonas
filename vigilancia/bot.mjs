@@ -8,14 +8,14 @@
 //   - Vende con los tramos de la fase 2: Mayer ≥ 1,5 / 1,8 / 2,2 / 2,6 → 10 / 12 / 15 / 20 % del BTC,
 //     solo con el precio ≥ 1,3 × su coste medio y sin bajar del núcleo (54 % de todo lo comprado).
 //     Los tramos se rearman cuando el Mayer baja de 1,0. Lo vendido vuelve a su reserva.
-//   - Comisión del 0,25 % en cada operación, al precio de cierre de la vela de la señal.
+//   - Comisión del 0,5 % en cada operación (la real de Bit2Me Pro con limitada), al precio de cierre de la vela de la señal.
 // Referencia: la misma aportación invertida a ciegas (20 € el primer día y ≈ 2,31 € cada lunes).
 
 export const BOT = {
   escala: 0.05,
   credito: 20,
   aporte: 10,
-  comision: 0.0025,
+  comision: 0.005,
   nucleo: 0.54,
   tramos: [
     { mayer: 1.5, parte: 0.10 },

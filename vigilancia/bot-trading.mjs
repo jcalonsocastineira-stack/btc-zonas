@@ -3,11 +3,11 @@
 //   velas de 4 horas de Kraken BTC/EUR · DENTRO cuando el Supertrend (10, 3) está verde Y el cierre está
 //   por encima de la EMA de 200 velas · FUERA en cualquier otro caso. Entra o sale con todo.
 // Por qué esta: fue la que mejor controló las caídas en la prueba 2019–2026 (1 h y 4 h, seis estrategias).
-// En 1 hora todas las estrategias se arruinaban por las comisiones. Coste simulado: 0,3 % por operación
-// (comisión de Bit2Me Pro para tu volumen + diferencia de precio).
+// En 1 hora todas las estrategias se arruinaban por las comisiones. Coste simulado: 0,5 % por operación (tu comisión real en Bit2Me Pro; corregido el 12 dic desde 0,3 %)
+// (comisión maker de Bit2Me Pro por debajo de 2.000 € al mes).
 // Dinero: el mismo que el bot del plan (20 € de crédito + 10 € el día 1 de cada mes), para poder comparar.
 
-export const TRADING = { coste: 0.003, credito: 20, aporte: 10, st: [10, 3], ema: 200, vela: 14400 };
+export const TRADING = { coste: 0.005, credito: 20, aporte: 10, st: [10, 3], ema: 200, vela: 14400 };
 
 const r2 = (n) => Math.round(n * 100) / 100;
 const r8 = (n) => Math.round(n * 1e8) / 1e8;
