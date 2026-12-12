@@ -402,6 +402,7 @@ function pintarPanel() {
   pintarEstado();
   pintarCercanos();
   pintarCartera();
+  pintarBot();
 }
 
 function pintarCuentaAtras() {
@@ -2635,6 +2636,59 @@ function programarEnvio() {
   temporizadorSync = setTimeout(() => enviarAVigilancia(false), 1500);
 }
 
+// ---------- bot simulado (12 dic 2026) ----------
+let botDatos = null;
+let botError = "";
+async function leerBot() {
+  try {
+    const r = await fetch("vigilancia/bot.json?t=" + Date.now(), { cache: "no-store" });
+    if (r.status === 404) { botDatos = null; botError = ""; }
+    else if (!r.ok) throw new Error("HTTP " + r.status);
+    else { botDatos = await r.json(); botError = ""; }
+  } catch (e) {
+    botError = "No se pudo leer el bot.";
+  }
+  pintarBot();
+}
+
+function pintarBot() {
+  const el = $("bot");
+  if (!el) return;
+  const b = botDatos;
+  const fila = (izq, der, clase) => "<div class=\"item\"><span>" + izq + "</span><span" + (clase ? " class=\"" + clase + "\"" : "") + ">" + der + "</span></div>";
+  const pct = (n) => isFinite(n) ? (n >= 0 ? "+" : "") + n.toLocaleString("es-ES", { maximumFractionDigits: 1 }) + " %" : "—";
+  const cls = (n) => isFinite(n) ? (n >= 0 ? "sube" : "baja") : "";
+  if (!b || !b.historial || !b.historial.length) {
+    el.innerHTML = "<div class=\"vacio\">" + (botError || "Arranca con el próximo cierre diario (1:00). El primer resultado aparecerá aquí mañana.") + "</div>";
+    return;
+  }
+  const h = b.historial[b.historial.length - 1];
+  const precio = isFinite(mercado.eur) ? mercado.eur : h.c;
+  const valor = b.eur + b.btc * precio;
+  const dca = b.dca.eur + b.dca.btc * precio;
+  const rBot = (valor / b.aportado - 1) * 100;
+  const rDca = (dca / b.aportado - 1) * 100;
+  const mias = datos.compras.filter((c) => String(c.fecha || "") >= b.inicio);
+  const gastoMias = mias.reduce((a, c) => a + (Number(c.total) || 0), 0);
+  const btcMias = mias.reduce((a, c) => a + (Number(c.btc) || 0), 0);
+  const rMias = gastoMias > 0 ? (btcMias * precio / gastoMias - 1) * 100 : NaN;
+  const inicio = new Date(b.inicio + "T00:00:00Z");
+  const eval3 = new Date(inicio); eval3.setUTCMonth(eval3.getUTCMonth() + 3);
+  const dias = Math.max(1, Math.round((Date.now() - inicio) / 864e5));
+  let html =
+    fila("Bot: valor ahora <span class=\"sec\">" + fmtEur(b.aportado, 0) + " aportados</span>", fmtEur(valor, 2) + " · " + pct(rBot), cls(rBot)) +
+    fila("Comprar a ciegas cada semana <span class=\"sec\">mismo dinero</span>", fmtEur(dca, 2) + " · " + pct(rDca), cls(rDca)) +
+    fila("Tus compras desde el " + fechaBonita(b.inicio), gastoMias > 0 ? fmtEur(gastoMias, 0) + " · " + pct(rMias) : "sin compras todavía", cls(rMias)) +
+    fila("Dentro del bot", fmtEur(b.eur, 2) + " sin invertir · " + fmtBtc(b.btc) + " BTC") +
+    fila("Prueba", "día " + dias + " · primera valoración el " + fechaBonita(eval3.toISOString().slice(0, 10)));
+  const ops = (b.ops || []).slice(-5).reverse();
+  html += ops.length
+    ? ops.map((o) => fila((o.tipo === "compra" ? "🟢 Compra " + o.zona : "🔴 Venta tramo " + o.tramo) + " <span class=\"sec\">" + fechaBonita(o.fecha) + " · " + esc(o.motivo) + "</span>",
+        fmtEur(o.eur, 2) + " a " + fmtEur(o.precio, 0))).join("")
+    : "<div class=\"vacio\">Todavía sin operaciones: espera una señal del plan.</div>";
+  el.innerHTML = html;
+}
+
 async function leerVigilancia() {
   try {
     const r = await fetch("vigilancia/estado.json?t=" + Date.now(), { cache: "no-store" });
@@ -2646,6 +2700,7 @@ async function leerVigilancia() {
   } catch (e) {
     vig.error = "No se pudo leer el estado de la vigilancia.";
   }
+  leerBot();
   pintarSistema();
   revisarAvisos();
 }

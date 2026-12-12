@@ -3,6 +3,7 @@
 // manda avisos al móvil con ntfy y guarda un registro diario con el resultado a 30 y 90 días.
 // Es una ayuda: la decisión de compra la toma el usuario con la app.
 
+import { crearBot, zonasBot, pasoBot } from "./bot.mjs";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -11,6 +12,7 @@ const DIR = path.dirname(fileURLToPath(import.meta.url));
 const F_CONFIG = path.join(DIR, "config.json");
 const F_ESTADO = path.join(DIR, "estado.json");
 const F_REGISTRO = path.join(DIR, "registro.csv");
+const F_BOT = path.join(DIR, "bot.json");
 const DIA = 86400;
 const SEMANA = 604800;
 
@@ -316,14 +318,14 @@ function zonasVigentes(t) {
   });
 }
 
-function evaluar(ind) {
+function evaluar(ind, lista) {
   const x = ind.x;
   const margen = 0.5 * ind.atr;
   const rango = x.h - x.l;
   const pos = rango > 0 ? (x.c - x.l) / rango : 0;
   const cuerpo = Math.abs(x.o - x.c);
   const mecha = Math.min(x.o, x.c) - x.l;
-  const candidatas = zonasVigentes(x.t)
+  const candidatas = (lista || zonasVigentes(x.t))
     .filter((z) => z.estado !== "rota" && x.l <= z.max + margen && x.c >= z.min - margen)
     .sort((a, b) => a.max - b.max);
   let zona = candidatas.find((z) => z.estado !== "comprada") || candidatas[0] || null;
@@ -396,6 +398,23 @@ function resumen(ind, s) {
     (s.cerca200 ? "en la media de 200 semanas" : s.capitulacion ? "capitulación" : "Supertrend semanal " + (s.bajista ? "bajista" : "alcista"));
 }
 
+// ---------- bot simulado ----------
+async function avisoBot(bot, a) {
+  if (a.tipo === "op") {
+    const o = a.op;
+    await avisar("bot-" + o.tipo + "-" + o.fecha, "🤖 Bot simulado: " + (o.tipo === "compra" ? "compra en " + o.zona : "venta del tramo " + o.tramo),
+      (o.tipo === "compra" ? "Ha comprado " : "Ha vendido ") + nf2.format(o.eur) + " € a " + eur(o.precio) + " (" + o.motivo + "). Es dinero ficticio: tú no tienes que hacer nada por esto.", 2, ["robot"]);
+  } else if (a.tipo === "mes") {
+    const h = a.h;
+    if (!h) return;
+    const nombre = new Date(a.mes + "-15T00:00:00Z").toLocaleDateString("es-ES", { month: "long", year: "numeric", timeZone: "UTC" });
+    const signo = (n) => (n >= 0 ? "+" : "") + nf1.format(n) + " %";
+    await avisar("bot-mes-" + a.mes, "🤖 Bot simulado · cierre de " + nombre,
+      "Vale " + nf2.format(h.v) + " € de " + nf2.format(h.a) + " € aportados (" + signo((h.v / h.a - 1) * 100) + "). " +
+      "Comprar a ciegas cada semana: " + signo((h.dv / h.a - 1) * 100) + ". Detalle en la app (Cartera → Bot simulado).", 3, ["robot"]);
+  }
+}
+
 // ---------- registro ----------
 const CABECERA = "fecha,cierre,minimo,zona,resultado,importe_antiguo,importe,rsi,vol_rel,cerca200,capitulacion,bajista,cierre_30d,rent_30d,cierre_90d,rent_90d,adx,vixfix,wt1,mayer";
 
@@ -435,6 +454,14 @@ async function main() {
   }
   if (PRUEBA) {
     await avisar(null, "Prueba de Vigilancia BTC", "Los avisos funcionan. Precio actual: " + eur(viva.c) + " (Kraken).", 3, ["bell"]);
+  }
+
+  // Bot simulado: arranca con la próxima vela que cierre (o desde BOT_DESDE en pruebas)
+  let bot = fs.existsSync(F_BOT) ? JSON.parse(fs.readFileSync(F_BOT, "utf8")) : null;
+  let botCambia = false;
+  if (!bot) {
+    bot = crearBot(process.env.BOT_DESDE || dia(dias[iCerrada].t + DIA));
+    botCambia = true;
   }
 
   // 1) velas cerradas nuevas
@@ -490,6 +517,17 @@ async function main() {
     if (estado.pausa && s.compra) {
       s.compra = false;
       s.pausada = true;
+    }
+    if (dia(x.t) >= bot.inicio && (!bot.ultimo || dia(x.t) > bot.ultimo)) {
+      const sBot = evaluar(ind, zonasBot(bot, ZONAS(), estado.rotas));
+      const mayer = x.c / ind.sma200;
+      const avisosBot = pasoBot(bot, {
+        fecha: dia(x.t), x, mayer, s: sBot, regla: importeRegla(ind, sBot, miedo, x.t + DIA),
+        profunda: mayer < 0.8 || (isFinite(ind.ma200w) && x.c < ind.ma200w),
+        pausa: !!estado.pausa, lunes: new Date(x.t * 1000).getUTCDay() === 1, primera: bot.historial.length === 0
+      });
+      botCambia = true;
+      for (const a of avisosBot) await avisoBot(bot, a);
     }
     const resis = RESISTENCIA();
     if (resis && x.c > resis.max) {
@@ -589,6 +627,7 @@ async function main() {
   // limpiar avisos de hace más de 120 días
   for (const [k, t] of Object.entries(estado.avisos)) if (AHORA - t > 120 * DIA) delete estado.avisos[k];
 
+  if (botCambia) fs.writeFileSync(F_BOT, JSON.stringify(bot) + "\n");
   if (cambios) {
     fs.writeFileSync(F_ESTADO, JSON.stringify(estado, null, 1) + "\n");
     fs.writeFileSync(F_REGISTRO, textoRegistro);
