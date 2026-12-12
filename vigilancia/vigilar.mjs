@@ -4,6 +4,7 @@
 // Es una ayuda: la decisión de compra la toma el usuario con la app.
 
 import { crearBot, zonasBot, pasoBot } from "./bot.mjs";
+import { crearTrading, pasoTrading } from "./bot-trading.mjs";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -13,6 +14,7 @@ const F_CONFIG = path.join(DIR, "config.json");
 const F_ESTADO = path.join(DIR, "estado.json");
 const F_REGISTRO = path.join(DIR, "registro.csv");
 const F_BOT = path.join(DIR, "bot.json");
+const F_TRADING = path.join(DIR, "bot-trading.json");
 const DIA = 86400;
 const SEMANA = 604800;
 
@@ -415,6 +417,21 @@ async function avisoBot(bot, a) {
   }
 }
 
+async function avisoTrading(a) {
+  const signo = (n) => (n >= 0 ? "+" : "") + nf1.format(n) + " %";
+  if (a.tipo === "op") {
+    const o = a.op;
+    await avisar("trading-" + o.tipo + "-" + o.t, "📈 Bot de trading simulado: " + (o.tipo === "compra" ? "entra" : "sale"),
+      (o.tipo === "compra" ? "Compra con " + nf2.format(o.eur) + " € a " + eur(o.precio) + " (Supertrend de 4 h en verde y precio sobre la EMA 200)."
+        : "Vende a " + eur(o.precio) + (o.resultado !== null ? " (" + signo(o.resultado) + " en esta operación)" : "") + ". Queda en euros hasta la próxima señal.") +
+      " Dinero ficticio: no tienes que hacer nada.", 1, ["chart_with_upwards_trend"]);
+  } else if (a.tipo === "mes" && a.h) {
+    const nombre = new Date(a.mes + "-15T00:00:00Z").toLocaleDateString("es-ES", { month: "long", year: "numeric", timeZone: "UTC" });
+    await avisar("trading-mes-" + a.mes, "📈 Bot de trading simulado · cierre de " + nombre,
+      "Vale " + nf2.format(a.h.v) + " € de " + nf2.format(a.h.a) + " € aportados (" + signo((a.h.v / a.h.a - 1) * 100) + "). Compáralo en la app con el bot del plan.", 3, ["chart_with_upwards_trend"]);
+  }
+}
+
 // ---------- registro ----------
 const CABECERA = "fecha,cierre,minimo,zona,resultado,importe_antiguo,importe,rsi,vol_rel,cerca200,capitulacion,bajista,cierre_30d,rent_30d,cierre_90d,rent_90d,adx,vixfix,wt1,mayer";
 
@@ -441,7 +458,7 @@ async function main() {
   if (estado.reanudada && !estado.avisos["reanudada-" + estado.reanudada]) {
     await avisar("reanudada-" + estado.reanudada, "Compras reanudadas", "Has reanudado el sistema desde la app. Vuelven a valer las señales.", 3, ["arrow_forward"]);
   }
-  const [dias, semanas, miedo] = await Promise.all([velasKraken(1440), velasKraken(10080), miedoActual()]);
+  const [dias, semanas, miedo, velas4h] = await Promise.all([velasKraken(1440), velasKraken(10080), miedoActual(), velasKraken(240).catch(() => null)]);
   let iCerrada = dias.length - 1;
   while (iCerrada >= 0 && dias[iCerrada].t + DIA > AHORA) iCerrada--;
   const viva = dias[dias.length - 1];
@@ -616,6 +633,18 @@ async function main() {
         await avisar("precierre-" + hoy, "Cierre en " + quedanTxt + ": la señal sigue", "Precio " + eur(viva.c) + ". Si se mantiene, a la 1:00 habrá señal " + (s.fuerte ? "FUERTE" : "normal") + " en " + s.zona.id + ".", 4, ["alarm_clock"]);
       }
     }
+  }
+
+  // 3 b) bot de trading simulado (velas de 4 h)
+  if (velas4h && velas4h.length) {
+    let tr = fs.existsSync(F_TRADING) ? JSON.parse(fs.readFileSync(F_TRADING, "utf8")) : null;
+    if (!tr) {
+      const ultimaCerrada = velas4h.filter((v) => v.t + 14400 <= AHORA).pop();
+      tr = crearTrading(process.env.TRADING_DESDE ? Number(process.env.TRADING_DESDE) : ultimaCerrada.t + 14400);
+    }
+    const antes = JSON.stringify(tr);
+    for (const a of pasoTrading(tr, velas4h, AHORA)) await avisoTrading(a);
+    if (JSON.stringify(tr) !== antes || !fs.existsSync(F_TRADING)) fs.writeFileSync(F_TRADING, JSON.stringify(tr) + "\n");
   }
 
   // 4) datos macro en las próximas 24 h

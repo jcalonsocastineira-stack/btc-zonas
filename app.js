@@ -2639,6 +2639,7 @@ function programarEnvio() {
 // ---------- bot simulado (12 dic 2026) ----------
 let botDatos = null;
 let botError = "";
+let tradingDatos = null;
 async function leerBot() {
   try {
     const r = await fetch("vigilancia/bot.json?t=" + Date.now(), { cache: "no-store" });
@@ -2647,6 +2648,12 @@ async function leerBot() {
     else { botDatos = await r.json(); botError = ""; }
   } catch (e) {
     botError = "No se pudo leer el bot.";
+  }
+  try {
+    const r = await fetch("vigilancia/bot-trading.json?t=" + Date.now(), { cache: "no-store" });
+    tradingDatos = r.ok ? await r.json() : null;
+  } catch (e) {
+    tradingDatos = null;
   }
   pintarBot();
 }
@@ -2658,8 +2665,23 @@ function pintarBot() {
   const fila = (izq, der, clase) => "<div class=\"item\"><span>" + izq + "</span><span" + (clase ? " class=\"" + clase + "\"" : "") + ">" + der + "</span></div>";
   const pct = (n) => isFinite(n) ? (n >= 0 ? "+" : "") + n.toLocaleString("es-ES", { maximumFractionDigits: 1 }) + " %" : "—";
   const cls = (n) => isFinite(n) ? (n >= 0 ? "sube" : "baja") : "";
+  const t = tradingDatos;
+  let htmlT = "<div class=\"item\"><span><b>📈 Bot de trading (4 h)</b></span><span></span></div>";
+  if (!t || !t.historial || !t.historial.length) {
+    htmlT += "<div class=\"vacio\">Arranca con el próximo cierre de vela de 4 horas.</div>";
+  } else {
+    const pr = isFinite(mercado.eur) ? mercado.eur : t.historial[t.historial.length - 1].c;
+    const vT = t.eur + t.btc * pr;
+    const rT = (vT / t.aportado - 1) * 100;
+    const ventas = (t.ops || []).filter((o) => o.tipo === "venta" && o.resultado !== null);
+    const ganadas = ventas.filter((o) => o.resultado > 0).length;
+    htmlT += fila("Valor ahora <span class=\"sec\">" + fmtEur(t.aportado, 0) + " aportados</span>", fmtEur(vT, 2) + " · " + pct(rT), cls(rT)) +
+      fila("Posición", t.dentro ? "dentro (en BTC)" : "fuera (en euros)") +
+      fila("Operaciones cerradas", ventas.length ? ventas.length + " · " + ganadas + " con ganancia" : "ninguna todavía");
+    htmlT += (t.ops || []).slice(-3).reverse().map((o) => fila((o.tipo === "compra" ? "🟢 Entra" : "🔴 Sale") + " <span class=\"sec\">" + fechaBonita(o.fecha) + (o.resultado !== null && o.resultado !== undefined ? " · " + pct(o.resultado) : "") + "</span>", fmtEur(o.precio, 0))).join("");
+  }
   if (!b || !b.historial || !b.historial.length) {
-    el.innerHTML = "<div class=\"vacio\">" + (botError || "Arranca con el próximo cierre diario (1:00). El primer resultado aparecerá aquí mañana.") + "</div>";
+    el.innerHTML = "<div class=\"item\"><span><b>🤖 Bot del plan</b></span><span></span></div><div class=\"vacio\">" + (botError || "Arranca con el próximo cierre diario (1:00). El primer resultado aparecerá aquí mañana.") + "</div>" + htmlT;
     return;
   }
   const h = b.historial[b.historial.length - 1];
@@ -2675,8 +2697,8 @@ function pintarBot() {
   const inicio = new Date(b.inicio + "T00:00:00Z");
   const eval3 = new Date(inicio); eval3.setUTCMonth(eval3.getUTCMonth() + 3);
   const dias = Math.max(1, Math.round((Date.now() - inicio) / 864e5));
-  let html =
-    fila("Bot: valor ahora <span class=\"sec\">" + fmtEur(b.aportado, 0) + " aportados</span>", fmtEur(valor, 2) + " · " + pct(rBot), cls(rBot)) +
+  let html = "<div class=\"item\"><span><b>🤖 Bot del plan</b></span><span></span></div>" +
+    fila("Valor ahora <span class=\"sec\">" + fmtEur(b.aportado, 0) + " aportados</span>", fmtEur(valor, 2) + " · " + pct(rBot), cls(rBot)) +
     fila("Comprar a ciegas cada semana <span class=\"sec\">mismo dinero</span>", fmtEur(dca, 2) + " · " + pct(rDca), cls(rDca)) +
     fila("Tus compras desde el " + fechaBonita(b.inicio), gastoMias > 0 ? fmtEur(gastoMias, 0) + " · " + pct(rMias) : "sin compras todavía", cls(rMias)) +
     fila("Dentro del bot", fmtEur(b.eur, 2) + " sin invertir · " + fmtBtc(b.btc) + " BTC") +
@@ -2686,7 +2708,7 @@ function pintarBot() {
     ? ops.map((o) => fila((o.tipo === "compra" ? "🟢 Compra " + o.zona : "🔴 Venta tramo " + o.tramo) + " <span class=\"sec\">" + fechaBonita(o.fecha) + " · " + esc(o.motivo) + "</span>",
         fmtEur(o.eur, 2) + " a " + fmtEur(o.precio, 0))).join("")
     : "<div class=\"vacio\">Todavía sin operaciones: espera una señal del plan.</div>";
-  el.innerHTML = html;
+  el.innerHTML = html + htmlT;
 }
 
 async function leerVigilancia() {

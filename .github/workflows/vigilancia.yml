@@ -16,6 +16,7 @@ on:
       - "vigilancia/config.json"
       - "vigilancia/vigilar.mjs"
       - "vigilancia/bot.mjs"
+      - "vigilancia/bot-trading.mjs"
       - ".github/workflows/vigilancia.yml"
 
 permissions:
@@ -47,7 +48,7 @@ jobs:
         run: |
           git config user.name "vigilancia-btc"
           git config user.email "vigilancia-btc@users.noreply.github.com"
-          git add vigilancia/estado.json vigilancia/registro.csv vigilancia/bot.json 2>/dev/null || true
+          for f in vigilancia/estado.json vigilancia/registro.csv vigilancia/bot.json vigilancia/bot-trading.json; do [ -f "$f" ] && git add "$f"; done
           if ! git diff --cached --quiet; then
             git commit -m "Vigilancia: registro actualizado"
             git pull --rebase origin main
