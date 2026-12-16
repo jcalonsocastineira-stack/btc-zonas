@@ -1498,7 +1498,7 @@ function alternarFib() {
 /* ---------- análisis: indicadores, señal provisional, importe, derivados y calendario ---------- */
 
 const CLAVE_LIQUIDEZ = "btczonas.liquidez";
-const ana = { d: [], w: [], actualizado: null, error: "" };
+const ana = { d: [], w: [], h1: [], h4: [], actualizado: null, error: "" };
 const der = { datos: null, actualizado: null, error: "" };
 const miedo = { valor: NaN, texto: "", ayer: "", semana: "" };
 
@@ -1527,6 +1527,10 @@ async function actualizarAnalisis() {
     ana.w = r[1];
     ana.actualizado = new Date();
     ana.error = "";
+    // velas cortas solo para la lectura multimarco (de apoyo): si fallan, no bloquean nada
+    const cortas = await Promise.all([velasKraken(60).catch(() => []), velasKraken(240).catch(() => [])]);
+    ana.h1 = cortas[0];
+    ana.h4 = cortas[1];
   } catch (e) {
     ana.error = "No se pudieron cargar las velas de Kraken.";
   } finally {
@@ -1724,6 +1728,60 @@ function supertrendDir(hs, ls, cs, periodo, factor) {
     up = u; dn = d;
   }
   return dir;
+}
+
+// ---- Lectura multimarco (16 dic 2026): solo de apoyo, no decide compras ----
+// Cada marco puntúa con su vela cerrada: Supertrend (10,3) ±1, cierre sobre/bajo su EMA ±1, RSI 14 > 55 / < 45 ±1.
+// +2 o más alcista, −2 o menos bajista, el resto neutral. EMA 50 en 1 h, 4 h y diario; EMA 20 en semanal y mensual.
+function velasMensuales(semanas) {
+  const meses = [];
+  for (const v of semanas) {
+    const m = new Date(v.time * 1000).toISOString().slice(0, 7);
+    const u = meses[meses.length - 1];
+    if (!u || u.mes !== m) meses.push({ mes: m, time: v.time, open: v.open, high: v.high, low: v.low, close: v.close });
+    else { u.high = Math.max(u.high, v.high); u.low = Math.min(u.low, v.low); u.close = v.close; }
+  }
+  return meses;
+}
+
+function lecturaMarco(velas, nEma) {
+  const c = velas.slice(0, -1); // fuera la vela en curso
+  if (c.length < Math.max(nEma, 30)) return null;
+  const cs = c.map((x) => x.close);
+  const st = supertrendDir(c.map((x) => x.high), c.map((x) => x.low), cs, 10, 3);
+  const ema = emaSerie(cs, nEma);
+  const cierre = cs[cs.length - 1], e = ema[ema.length - 1];
+  const rsi = rsiWilder(cs, 14);
+  const puntos = (st === 1 ? 1 : -1) + (cierre > e ? 1 : -1) + (rsi > 55 ? 1 : rsi < 45 ? -1 : 0);
+  const estado = puntos >= 2 ? "alcista" : puntos <= -2 ? "bajista" : "neutral";
+  const extremo = rsi < 30 ? "sobrevendido" : rsi > 70 ? "sobrecomprado" : "";
+  return { estado, puntos, rsi, st, ema: e, cierre, extremo, distEma: (cierre / e - 1) * 100 };
+}
+
+function multimarco() {
+  if (!ana.d.length || !ana.w.length) return null;
+  const marcos = [
+    { nombre: "1 h", velas: ana.h1, ema: 50 },
+    { nombre: "4 h", velas: ana.h4, ema: 50 },
+    { nombre: "Diario", velas: ana.d, ema: 50 },
+    { nombre: "Semanal", velas: ana.w, ema: 20 },
+    { nombre: "Mensual", velas: velasMensuales(ana.w), ema: 20 }
+  ].map((m) => Object.assign(m, { l: m.velas && m.velas.length ? lecturaMarco(m.velas, m.ema) : null }));
+  const validos = marcos.filter((m) => m.l);
+  const n = (e) => validos.filter((m) => m.l.estado === e).length;
+  const al = n("alcista"), ba = n("bajista");
+  const grandes = marcos.slice(2).filter((m) => m.l);
+  const grandesBaj = grandes.filter((m) => m.l.estado === "bajista").length;
+  const grandesAl = grandes.filter((m) => m.l.estado === "alcista").length;
+  const cortosAl = marcos.slice(0, 2).filter((m) => m.l && m.l.estado === "alcista").length;
+  let lectura;
+  if (grandesBaj === grandes.length && grandes.length) lectura = cortosAl ? "tendencia de fondo bajista; los rebotes de corto plazo aún no cambian nada" : "todo alineado a la baja";
+  else if (grandesAl === grandes.length && grandes.length) lectura = "tendencia de fondo alcista";
+  else if (grandesBaj >= 2) lectura = "fondo bajista con primeros signos de mejora";
+  else if (grandesAl >= 2) lectura = "fondo alcista con debilidad a corto plazo";
+  else lectura = "marcos mezclados: sin dirección clara";
+  const sobrev = validos.filter((m) => m.l.extremo === "sobrevendido").map((m) => m.nombre);
+  return { marcos, resumen: al + " alcistas · " + ba + " bajistas · " + (validos.length - al - ba) + " neutrales", lectura, sobrev };
 }
 
 function gastadoMes(mes) {
@@ -2004,6 +2062,22 @@ function pintarCerrada() {
   el.innerHTML = html;
 }
 
+function pintarMultimarco() {
+  const el = $("a-multimarco");
+  if (!el) return;
+  const mm = multimarco();
+  if (!mm) { el.innerHTML = "<div class=\"vacio\">Cargando velas…</div>"; return; }
+  const icono = { alcista: "🟢", bajista: "🔴", neutral: "⚪" };
+  const f1 = (x) => x.toLocaleString("es-ES", { maximumFractionDigits: 1 });
+  let html = mm.marcos.map((m) => !m.l
+    ? filaHtml(m.nombre, "sin datos")
+    : filaHtml(icono[m.l.estado] + " " + m.nombre + " <span class=\"sec\">Supertrend " + (m.l.st === 1 ? "verde" : "rojo") + " · EMA " + m.ema + " " + (m.l.distEma >= 0 ? "+" : "") + f1(m.l.distEma) + " % · RSI " + f1(m.l.rsi) + (m.l.extremo ? " " + m.l.extremo : "") + "</span>",
+        m.l.estado, m.l.estado === "alcista" ? "sube" : m.l.estado === "bajista" ? "baja" : "")).join("");
+  html += filaHtml("<b>Resumen</b>", "<b>" + mm.resumen + "</b>");
+  html += "<div class=\"vacio\">" + mm.lectura.charAt(0).toUpperCase() + mm.lectura.slice(1) + "." + (mm.sobrev.length ? " Sobrevendido en: " + mm.sobrev.join(", ") + "." : "") + " Solo de apoyo: las compras siguen decidiéndose con la vela diaria.</div>";
+  el.innerHTML = html;
+}
+
 function pintarAnalisis() {
   const elSenal = $("a-senal");
   if (!elSenal) return;
@@ -2062,6 +2136,7 @@ function pintarAnalisis() {
         : "<div class=\"vacio\">" + esc(imp.texto) + "</div>");
 
     const f1 = (x) => x.toLocaleString("es-ES", { maximumFractionDigits: 1 });
+    pintarMultimarco();
     $("a-indicadores").innerHTML =
       filaHtml("RSI diario · semanal", f1(ind.rsiD) + " · " + f1(ind.rsiW)) +
       filaHtml("Bollinger diario", miles(ind.bbInf) + " / " + miles(ind.bbMed) + " / " + miles(ind.bbSup) + " €") +
@@ -2216,6 +2291,8 @@ function textoParaClaude() {
     l.push("Vela diaria en curso (cierra en " + $("p-cierre").textContent + "): apertura " + miles(v.open) + " · máx " + miles(v.high) + " · mín " + miles(v.low) + " · actual " + miles(v.close) + " · volumen " + f1(v.vol) + " BTC (" + ind.volRel.toLocaleString("es-ES", { maximumFractionDigits: 2 }) + "× media 20 d)");
     l.push("ADX 14 (en observación): " + f1(ind.adx) + " · Vix Fix (en observación): " + f1(ind.vix.valor) + (ind.vix.alerta ? " en alerta" : " normal") + " · WaveTrend (en observación): " + f1(ind.wt));
     l.push("RSI diario " + f1(ind.rsiD) + " · RSI semanal " + f1(ind.rsiW) + " · Bollinger diario " + miles(ind.bbInf) + " / " + miles(ind.bbMed) + " / " + miles(ind.bbSup));
+    const mm = multimarco();
+    if (mm) l.push("Lectura multimarco (apoyo): " + mm.marcos.map((m) => m.nombre + " " + (m.l ? m.l.estado + " (RSI " + f1(m.l.rsi) + ")" : "sin datos")).join(" · ") + " → " + mm.resumen + "; " + mm.lectura);
     l.push("Múltiplo de Mayer: " + (ind.hoy.close / ind.ma200d).toLocaleString("es-ES", { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + " (" + tramoMayer(ind.hoy.close / ind.ma200d, isFinite(ind.ma200w) && ind.hoy.close < ind.ma200w).nombre + ")");
     l.push("Medias: 200 d " + miles(ind.ma200d) + distanciaA(ind.ma200d) + " · 20 sem " + miles(ind.ma20w) + distanciaA(ind.ma20w) + " · 200 sem " + miles(ind.ma200w) + distanciaA(ind.ma200w));
     l.push("Retroceso desde máx. 182 d (" + miles(ind.max182) + "): " + f1(ind.retroceso) + " %");
