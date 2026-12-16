@@ -21,7 +21,7 @@ setups = {
 }
 FEE, SLIP = 0.005, 0.002
 def sim(senal, k_atr, R, ini, fin):
-    s = slice(ini, fin); O, H, L, C, A, S = q.o[s].values, q.h[s].values, q.l[s].values, q.c[s].values, atr[s].values, senal[s].values
+    s = (q.index >= pd.Timestamp(ini)) & (q.index < pd.Timestamp(fin) + pd.Timedelta(days=1)); O, H, L, C, A, S = q.o[s].values, q.h[s].values, q.l[s].values, q.c[s].values, atr[s].values, senal[s].values.astype(bool)
     idx = q.index[s]; cap = 1.0; eq = []; ops = []; pos = None; dentro = 0
     for i in range(len(C)):
         if pos:
