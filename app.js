@@ -2717,7 +2717,6 @@ function programarEnvio() {
 let botDatos = null;
 let botError = "";
 let tradingDatos = null;
-let cortoDatos = null;
 async function leerBot() {
   try {
     const r = await fetch("vigilancia/bot.json?t=" + Date.now(), { cache: "no-store" });
@@ -2732,12 +2731,6 @@ async function leerBot() {
     tradingDatos = r.ok ? await r.json() : null;
   } catch (e) {
     tradingDatos = null;
-  }
-  try {
-    const r = await fetch("vigilancia/bot-corto.json?t=" + Date.now(), { cache: "no-store" });
-    cortoDatos = r.ok ? await r.json() : null;
-  } catch (e) {
-    cortoDatos = null;
   }
   pintarBot();
 }
@@ -2763,8 +2756,7 @@ function pintarBot() {
     out += (t.ops || []).slice(-3).reverse().map((o) => fila((o.tipo === "compra" ? "🟢 Entra" : "🔴 Sale") + " <span class=\"sec\">" + fechaBonita(o.fecha) + (o.resultado !== null && o.resultado !== undefined ? " · " + pct(o.resultado) : "") + "</span>", fmtEur(o.precio, 0))).join("");
     return out;
   };
-  const htmlT = seccion(tradingDatos, "📈 Bot de trading (4 h)", "Arranca con el próximo cierre de vela de 4 horas.") +
-    seccion(cortoDatos, "⚡ Bot corto (1 h) · prueba de una semana", "Arranca con el próximo cierre de vela de 1 hora.");
+  const htmlT = seccion(tradingDatos, "📈 Bot de trading (4 h)", "Arranca con el próximo cierre de vela de 4 horas.");
   if (!b || !b.historial || !b.historial.length) {
     el.innerHTML = "<div class=\"item\"><span><b>🤖 Bot del plan</b></span><span></span></div><div class=\"vacio\">" + (botError || "Arranca con el próximo cierre diario (1:00). El primer resultado aparecerá aquí mañana.") + "</div>" + htmlT;
     return;

@@ -15,7 +15,6 @@ const F_ESTADO = path.join(DIR, "estado.json");
 const F_REGISTRO = path.join(DIR, "registro.csv");
 const F_BOT = path.join(DIR, "bot.json");
 const F_TRADING = path.join(DIR, "bot-trading.json");
-const F_CORTO = path.join(DIR, "bot-corto.json");
 const DIA = 86400;
 const SEMANA = 604800;
 
@@ -460,7 +459,7 @@ async function main() {
   if (estado.reanudada && !estado.avisos["reanudada-" + estado.reanudada]) {
     await avisar("reanudada-" + estado.reanudada, "Compras reanudadas", "Has reanudado el sistema desde la app. Vuelven a valer las señales.", 3, ["arrow_forward"]);
   }
-  const [dias, semanas, miedo, velas4h, velas1h] = await Promise.all([velasKraken(1440), velasKraken(10080), miedoActual(), velasKraken(240).catch(() => null), velasKraken(60).catch(() => null)]);
+  const [dias, semanas, miedo, velas4h] = await Promise.all([velasKraken(1440), velasKraken(10080), miedoActual(), velasKraken(240).catch(() => null)]);
   let iCerrada = dias.length - 1;
   while (iCerrada >= 0 && dias[iCerrada].t + DIA > AHORA) iCerrada--;
   const viva = dias[dias.length - 1];
@@ -638,7 +637,7 @@ async function main() {
   }
 
   // 3 b) bots de trading simulados: 4 h (Supertrend + EMA 200) y 1 h (cruce EMA 20/50, prueba corta)
-  for (const [archivo, tipo, velasT, vela] of [[F_TRADING, "4h", velas4h, 14400], [F_CORTO, "1h", velas1h, 3600]]) {
+  for (const [archivo, tipo, velasT, vela] of [[F_TRADING, "4h", velas4h, 14400]]) { // el bot corto de 1 h se apagó el 19 dic 2026
     if (!velasT || !velasT.length) continue;
     let tr = fs.existsSync(archivo) ? JSON.parse(fs.readFileSync(archivo, "utf8")) : null;
     if (!tr) {
