@@ -1074,6 +1074,38 @@ function dibujarIndicadores() {
   rsi.createPriceLine({ price: 70, color: "rgba(226,75,74,0.5)", lineWidth: 1, lineStyle: 2, axisLabelVisible: false, title: "" });
   rsi.createPriceLine({ price: 30, color: "rgba(29,158,117,0.6)", lineWidth: 1, lineStyle: 2, axisLabelVisible: false, title: "" });
   seriesInd.push(rsi);
+
+  // Como en TradingView: sombreado rojo cuando el RSI baja de 30 (sobreventa), verde cuando pasa de 70 (sobrecompra),
+  // y línea amarilla con la media de 14 velas del propio RSI.
+  const datosRsi = serieRsi(velas, 14);
+  const rangoRsi = () => ({ priceRange: { minValue: 0, maxValue: 100 } });
+  const zona = (base, arriba) => {
+    const z = chart.addBaselineSeries({
+      priceScaleId: "rsi",
+      baseValue: { type: "price", price: base },
+      topLineColor: "rgba(0,0,0,0)", bottomLineColor: "rgba(0,0,0,0)",
+      topFillColor1: arriba ? "rgba(29,158,117,0.55)" : "rgba(0,0,0,0)", topFillColor2: arriba ? "rgba(29,158,117,0.05)" : "rgba(0,0,0,0)",
+      bottomFillColor1: arriba ? "rgba(0,0,0,0)" : "rgba(226,75,74,0.05)", bottomFillColor2: arriba ? "rgba(0,0,0,0)" : "rgba(226,75,74,0.55)",
+      lineWidth: 1, priceLineVisible: false, lastValueVisible: false, crosshairMarkerVisible: false,
+      autoscaleInfoProvider: rangoRsi
+    });
+    z.setData(datosRsi);
+    seriesInd.push(z);
+  };
+  zona(30, false);
+  zona(70, true);
+  const mediaRsi = [];
+  for (let i = 13; i < datosRsi.length; i++) {
+    let suma = 0;
+    for (let k = i - 13; k <= i; k++) suma += datosRsi[k].value;
+    mediaRsi.push({ time: datosRsi[i].time, value: suma / 14 });
+  }
+  const mr = chart.addLineSeries({
+    priceScaleId: "rsi", color: "#f5c542", lineWidth: 1, priceLineVisible: false, lastValueVisible: true, title: "media RSI",
+    crosshairMarkerVisible: false, priceFormat: { type: "price", precision: 1, minMove: 0.1 }, autoscaleInfoProvider: rangoRsi
+  });
+  mr.setData(mediaRsi);
+  seriesInd.push(mr);
 }
 
 function alternarInd() {
