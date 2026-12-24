@@ -1,5 +1,5 @@
 {
- "ultimoCierre": 1797897600,
+ "ultimoCierre": 1797984000,
  "avisos": {
   "prov-2026-11-21": 1795259920,
   "precierre-2026-11-21": 1795300672,
@@ -106,7 +106,7 @@
  "stSemanal": {
   "dir": -1,
   "valor": 63505,
-  "semana": "2026-12-10"
+  "semana": "2026-12-17"
  },
  "reanudada": 1796602220,
  "profunda": "2026-12-09"
